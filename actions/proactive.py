@@ -52,6 +52,7 @@ class ProactiveEngine:
         memory:       dict,
         monitors:     list[str] | None = None,
         recent_turns: list[str] | None = None,
+        focuses:      list[str] | None = None,
     ) -> str:
         """
         Build a context snapshot for Gemini.
@@ -73,7 +74,9 @@ class ProactiveEngine:
 
         # Rotating context focus (cycles every trigger)
         focus_index = self._rotation % 3
-        if focus_index == 0:
+        if focuses:
+            focus = str(focuses[self._rotation % len(focuses)])
+        elif focus_index == 0:
             focus = (
                 "Focus on the user's active projects or goals if any are stored. "
                 "Ask how something is going, or offer a relevant tip."

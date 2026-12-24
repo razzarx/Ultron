@@ -15,8 +15,9 @@ class EnglishOnlyTest(unittest.TestCase):
 
     def test_nothing_tells_it_to_follow_another_language(self):
         files = [ROOT / "main.py", ROOT / "core" / "prompt.txt"]
-        for folder in ("core", "actions", "plugins", "dashboard"):
+        for folder in ("core", "core/tasks", "core/routines", "actions", "plugins", "dashboard", "gui"):
             files += (ROOT / folder).glob("*.py")
+        files += (ROOT / "agents").glob("*.md")
         # Messages to other people keep the language the user asks for.
         files = [f for f in files if f.name != "send_message.py"]
         follow = re.compile(r"(own|their|user's|match the) language|language of the (command|user)"

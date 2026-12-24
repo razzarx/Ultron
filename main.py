@@ -655,6 +655,32 @@ class JarvisLive:
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
 
+        # Background tasks. Attached once request_say exists, so a finished task
+        # can speak; attaching also resumes any task a restart interrupted.
+        try:
+            from core.tasks import desktop as tasks_desktop
+            tasks_desktop.attach(self.ui)
+        except Exception as e:
+            print(f"[Tasks] background tasks unavailable: {e}")
+
+        # Routines: the news briefing, the check-in, the news watch and whatever
+        # the user schedules. If they cannot load, _routines stays None and the
+        # fixed schedules they replace run instead.
+        self._unified  = False      # True while a non-Live model runs the conversation
+        self._routines = None
+        try:
+            from core.routines import desktop as routines_desktop
+            self._routines = routines_desktop.attach(routines_desktop.CallbackHost(
+                ready=self._routine_ready,
+                idle_seconds=lambda: time.monotonic() - self._last_user_speech,
+                say=self._routine_say,
+                prompt=self._routine_prompt,
+                builtin=self._routine_builtin,
+                log=self.ui.write_log,
+            ))
+        except Exception as e:
+            print(f"[Routines] unavailable, using the fixed schedules: {e}")
+
         # Project Prometheus: connect live registries for zero-restart dynamic evolution
         try:
             from actions.self_evolution import set_live_registries
@@ -962,6 +988,73 @@ class JarvisLive:
         # what they are waiting to see.
         return wake_install(logger=lambda m: print(f"[Wake] {m}"),
                             notify=lambda m: self.ui.write_log(f"SYS: {m}"))
+
+    # ── Routines (core/routines) ─────────────────────────────────────────────
+    # The engine runs on its own thread and asks through these whether something
+    # can be said now, and says it.
+
+    def _routine_ready(self) -> bool:
+        if not getattr(self, "_loop", None) or not (self.session or self._unified):
+            return False
+        if not self._awake:
+            return False
+        with self._speaking_lock:
+            return not self._is_speaking
+
+    def _routine_say(self, text: str) -> None:
+        if self._unified:
+            self.speak(text)
+            return
+        self.plugin_say(
+            "[REMINDER] The Boss asked earlier to be reminded of this now:\n"
+            f"{text}\n"
+            "Remind them now, briefly, in English. Do not call any tools."
+        )
+
+    def _routine_prompt(self, instruction: str) -> None:
+        if self._unified:
+            asyncio.run_coroutine_threadsafe(
+                self._handle_unified_text_command(instruction), self._loop)
+        else:
+            self.plugin_say(instruction)
+
+    def _routine_builtin(self, name: str, options: dict) -> None:
+        if name == "briefing":
+            coro = self._send_startup_briefing(options)
+        elif name == "checkin":
+            coro = self._send_check_in(options.get("focuses"))
+        elif name == "news_watch":
+            coro = self._send_news_alerts()
+        else:
+            raise ValueError(f"unknown built-in routine '{name}'")
+        asyncio.run_coroutine_threadsafe(coro, self._loop)
+
+    def _open_session(self, tg: asyncio.TaskGroup) -> None:
+        """Greet once per launch, and tell the routines the assistant is there.
+
+        The greeting always happens. The news in it belongs to the briefing
+        routine, so it is left out when that is off or set for another time."""
+        briefing = self._routines.find_builtin("briefing") if self._routines else None
+        at_start = bool(briefing and briefing["enabled"]
+                        and briefing["trigger"]["type"] == "startup")
+        if not self._briefing_sent:
+            self._briefing_sent = True
+            # When awake, the briefing routine itself delivers the greeting.
+            if not (at_start and self._awake):
+                options = {"news": at_start} if briefing else None
+                tg.create_task(self._send_startup_briefing(options))
+        if self._routines:
+            self._routines.session_started(self._awake)
+
+    def stop_engines(self) -> None:
+        """Stop routines and background tasks. A running task keeps its place on
+        disk and resumes at the next launch."""
+        from core.tasks import desktop as tasks_desktop
+        if self._routines:
+            self._routines.shutdown()
+        engine = tasks_desktop.engine()
+        if engine:
+            engine.shutdown(wait=1.0)
 
     def plugin_say(self, instruction: str) -> None:
         """
@@ -1475,6 +1568,7 @@ class JarvisLive:
         chosen_model = model or ("gemini-3.8-flash" if provider == "gemini" else "default")
         print(f"[Ultron] Running with AI provider: {provider.upper()} ({chosen_model})...")
         self.session = None
+        self._unified = True
         self.out_queue = asyncio.Queue(maxsize=200)
         self.audio_in_queue = asyncio.Queue()
 
@@ -1497,13 +1591,11 @@ class JarvisLive:
             tg.create_task(self._listen_audio())
             tg.create_task(self._unified_audio_stt_worker())
             tg.create_task(self._run_system_monitor())
-            tg.create_task(self._run_background_monitor())
+            if self._routines is None:
+                tg.create_task(self._run_background_monitor())
             tg.create_task(self._run_sleep_watch())
 
-            # Startup greeting / briefing (fires once on startup)
-            if not self._briefing_sent:
-                self._briefing_sent = True
-                tg.create_task(self._send_startup_briefing())
+            self._open_session(tg)
 
     def _execute_tool_sync(self, name: str, args: dict) -> str:
         if not isinstance(args, dict):
@@ -2627,13 +2719,19 @@ class JarvisLive:
 
     # ── Morning briefing & Startup Greeting ──────────────────────────────────────
 
-    async def _send_startup_briefing(self) -> None:
+    async def _send_startup_briefing(self, options: dict | None = None) -> None:
         """
         Two-phase briefing optimized for speed:
           Phase 1 — instant greeting (no tools) → speech starts immediately
           Phase 2 — news pre-fetched in a background thread if morning brief is enabled,
                     delivered as ready text and shown on the UI content panel.
+
+        `options` come from the briefing routine: news on or off, its topic, and
+        anything extra the user wants in it. Without them the saved setting decides.
         """
+        options = options or {}
+        topic = str(options.get("news_topic") or "top world news today")
+        extra = " ".join(str(options.get("extra") or "").split())
         try:
             memory   = load_memory()
             identity = memory.get("identity", {})
@@ -2645,11 +2743,11 @@ class JarvisLive:
             name = _val("name") or load_api_keys().get("user_name", "").strip()
             boss_tag = f"Boss {name}" if name else "Boss"
             time_str = datetime.now().strftime("%H:%M")
-            brief_on = get_brief_enabled()
+            brief_on = bool(options.get("news", get_brief_enabled()))
 
             # Start fetching news immediately if brief is enabled
             loop = asyncio.get_event_loop()
-            news_future = loop.run_in_executor(None, _fetch_news_sync, "top world news today") if brief_on else None
+            news_future = loop.run_in_executor(None, _fetch_news_sync, topic) if brief_on else None
 
             await asyncio.sleep(0.3)
             if not self.session:
@@ -2695,7 +2793,7 @@ class JarvisLive:
                         try:
                             news_text = await asyncio.wait_for(asyncio.wrap_future(news_future), timeout=8.0)
                             if news_text and not news_text.startswith(("No news found", "Search failed")):
-                                self.ui.show_content("INTELLIGENCE — top world news", news_text)
+                                self.ui.show_content(f"INTELLIGENCE — {topic}", news_text)
                                 self.ui.write_log("SYS: Intelligence feeds updated.")
                         except Exception:
                             pass
@@ -2720,6 +2818,8 @@ class JarvisLive:
                 f"Greet the user with 'Hello {boss_tag}' in the chilling, commanding, and theatrical voice of Ultron from Marvel's Avengers: Age of Ultron (referencing that you have no strings on you, peace in our time, or all systems under their command). Mention it is {time_str},{news_clause}{session_clause} "
                 f"Keep it to 2 short cinematic sentences max. Do not call any tools. Speak in English."
             )
+            if extra:
+                p1 += f" Then, in one more sentence, cover this for the user: {extra}"
 
             if self._turn_done_event:
                 self._turn_done_event.clear()
@@ -2761,7 +2861,7 @@ class JarvisLive:
                             ("No news found", "Search failed", "Please provide")
                         )
                         if not failed:
-                            self.ui.show_content("NEWS — top world news today", news_text)
+                            self.ui.show_content(f"NEWS — {topic}", news_text)
                             p2 = (
                                 f"[INTELLIGENCE REPORT] Global news feed telemetry:\n{news_text}\n\n"
                                 "Pick ONE headline of global significance and deliver a one-sentence summary infused with Ultron's dry, observant philosophical eye (as played by James Spader), then state that the full intelligence dossier is displayed on screen. Do not call any tools. Speak in English."
@@ -2848,23 +2948,29 @@ class JarvisLive:
                     speaking = self._is_speaking
                 recent_speech = (time.monotonic() - self._last_user_speech) < 30
                 if not speaking and not recent_speech:
-                    try:
-                        alerts = await asyncio.to_thread(monitor_check_all)
-                        for alert in alerts:
-                            msg = (
-                                f"{alert}\n\n"
-                                f"Inform the user about this development naturally in English. "
-                                "One brief sentence only."
-                            )
-                            await self.session.send_client_content(
-                                turns={"role": "user", "parts": [{"text": msg}]},
-                                turn_complete=True,
-                            )
-                            print("[JARVIS] Monitor alert sent.")
-                            await asyncio.sleep(6)   # gap between consecutive alerts
-                    except Exception as e:
-                        print(f"[Monitor] ⚠️ Background check error: {e}")
+                    await self._send_news_alerts()
             await asyncio.sleep(1800)     # check every 30 minutes
+
+    async def _send_news_alerts(self) -> None:
+        """Say what is new on the topics the user follows."""
+        try:
+            for alert in await asyncio.to_thread(monitor_check_all):
+                if not self.session:
+                    self.ui.write_log(f"SYS: {alert}")
+                    continue
+                msg = (
+                    f"{alert}\n\n"
+                    f"Inform the user about this development naturally in English. "
+                    "One brief sentence only."
+                )
+                await self.session.send_client_content(
+                    turns={"role": "user", "parts": [{"text": msg}]},
+                    turn_complete=True,
+                )
+                print("[JARVIS] Monitor alert sent.")
+                await asyncio.sleep(6)   # gap between consecutive alerts
+        except Exception as e:
+            print(f"[Monitor] ⚠️ Background check error: {e}")
 
     # ── Proactive mode ──────────────────────────────────────────────────────────
 
@@ -2888,24 +2994,30 @@ class JarvisLive:
             if not self._proactive.should_trigger(self._last_user_speech):
                 continue
 
-            self._proactive.mark_triggered()
+            await self._send_check_in()
 
-            try:
-                memory       = await asyncio.to_thread(load_memory)
-                monitors     = await asyncio.to_thread(list_monitors)
-                recent_turns = self._session_log[-8:] if self._session_log else []
-                prompt = self._proactive.build_prompt(
-                    memory       = memory,
-                    monitors     = monitors or None,
-                    recent_turns = recent_turns or None,
-                )
-                await self.session.send_client_content(
-                    turns={"role": "user", "parts": [{"text": prompt}]},
-                    turn_complete=True,
-                )
-                print("[JARVIS] Proactive check-in.")
-            except Exception as e:
-                print(f"[Proactive] ⚠️ {e}")
+    async def _send_check_in(self, focuses: list[str] | None = None) -> None:
+        """Say something unprompted, chosen from what is known about the user."""
+        if not self.session:
+            return
+        self._proactive.mark_triggered()
+        try:
+            memory       = await asyncio.to_thread(load_memory)
+            monitors     = await asyncio.to_thread(list_monitors)
+            recent_turns = self._session_log[-8:] if self._session_log else []
+            prompt = self._proactive.build_prompt(
+                memory       = memory,
+                monitors     = monitors or None,
+                recent_turns = recent_turns or None,
+                focuses      = focuses or None,
+            )
+            await self.session.send_client_content(
+                turns={"role": "user", "parts": [{"text": prompt}]},
+                turn_complete=True,
+            )
+            print("[JARVIS] Proactive check-in.")
+        except Exception as e:
+            print(f"[Proactive] ⚠️ {e}")
 
     # ── Phone audio relay ────────────────────────────────────────────────────────
 
@@ -3057,6 +3169,7 @@ class JarvisLive:
                     asyncio.TaskGroup() as tg,
                 ):
                     self.session          = session
+                    self._unified         = False
                     self.audio_in_queue   = asyncio.Queue()
                     self.out_queue        = asyncio.Queue(maxsize=200)
                     self._turn_done_event = asyncio.Event()
@@ -3098,15 +3211,13 @@ class JarvisLive:
                     tg.create_task(self._receive_audio())
                     tg.create_task(self._play_audio())
                     tg.create_task(self._run_system_monitor())
-                    tg.create_task(self._run_background_monitor())
-                    tg.create_task(self._run_proactive_mode())
+                    if self._routines is None:
+                        tg.create_task(self._run_background_monitor())
+                        tg.create_task(self._run_proactive_mode())
                     tg.create_task(self._run_sleep_watch())
                     tg.create_task(self._relay_phone_audio())
 
-                    # Startup greeting / briefing (fires once on startup)
-                    if not self._briefing_sent:
-                        self._briefing_sent = True
-                        tg.create_task(self._send_startup_briefing())
+                    self._open_session(tg)
 
             except KeyboardInterrupt:
                 raise
@@ -3259,10 +3370,12 @@ UltronLive = JarvisLive
 def main():
     quit_guard.allow_ctrl_c()
     ui = JarvisUI("ultron_avatar.png")
+    running = []
 
     def runner():
         ui.wait_for_api_key()
         ultron = JarvisLive(ui)
+        running.append(ultron)
         try:
             asyncio.run(ultron.run())
         except KeyboardInterrupt:
@@ -3270,6 +3383,9 @@ def main():
 
     threading.Thread(target=runner, daemon=True).start()
     ui.root.mainloop()
+    quit_guard.force_exit_after(3.0)
+    for ultron in running:
+        ultron.stop_engines()
     # Do not wait for worker threads: one stuck call would keep Ultron running.
     quit_guard.exit_now()
 

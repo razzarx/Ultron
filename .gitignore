@@ -16,6 +16,9 @@ memory/notion_sync.json
 memory/boss_biometrics/
 memory/drone_reports/
 memory/hive_repo/
+memory/tasks/
+memory/routines.json
+reports/
 
 # ── Python Build & Cache ───────────────────────────────────────────
 __pycache__/
