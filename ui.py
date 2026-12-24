@@ -4126,7 +4126,30 @@ class MainWindow(QMainWindow):
         sc_full = QShortcut(QKeySequence("F11"), self)
         sc_full.activated.connect(self._toggle_fullscreen)
         sc_intr = QShortcut(QKeySequence("Escape"), self)
-        sc_intr.activated.connect(self._do_interrupt)
+        sc_intr.activated.connect(self._on_escape)
+        # Qt turns Ctrl into Cmd on macOS.
+        sc_quit = QShortcut(QKeySequence("Ctrl+Q"), self)
+        sc_quit.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        sc_quit.activated.connect(self.close)
+
+        from core.quit import FreezeWatch
+        self._freeze_watch = FreezeWatch()
+        self._heartbeat = QTimer(self)
+        self._heartbeat.timeout.connect(self._freeze_watch.beat)
+        self._heartbeat.start(1000)
+
+    def closeEvent(self, e):
+        # The camera light goes off at once, and nothing can hold up the exit.
+        from core.quit import force_exit_after
+        force_exit_after(3.0)
+        self._cam_stop.set()
+        super().closeEvent(e)
+        QApplication.quit()
+
+    def _on_escape(self):
+        if self.isFullScreen():
+            self.showNormal()
+        self._do_interrupt()
 
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
@@ -5801,7 +5824,8 @@ class MainWindow(QMainWindow):
             l.setStyleSheet(f"color: {color}; background: transparent;")
             return l
 
-        lay.addWidget(_fl("[F4] Mute  ·  [F11] Fullscreen"))
+        lay.addWidget(_fl(("[F4] Mute  ·  [Esc] Leave fullscreen  ·  "
+                        + ("[Cmd+Q] Quit" if _OS == "Darwin" else "[Ctrl+Q] Quit"))))
         lay.addStretch()
         lay.addWidget(_fl("By FatihMakes", C.PRI_DIM))
         return w

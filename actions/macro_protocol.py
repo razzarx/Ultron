@@ -77,13 +77,15 @@ def _minimize_all_windows():
         pyautogui.hotkey("win", "d")
 
 
-def _lock_screen():
-    """Lock Windows workstation immediately."""
-    if _OS == "Windows":
-        try:
-            ctypes.windll.user32.LockWorkStation()
-        except Exception:
-            pass
+def _lock_screen() -> str:
+    """Lock Windows workstation immediately. Returns what really happened."""
+    if _OS != "Windows":
+        return "screen not locked (that works on Windows only)"
+    try:
+        ctypes.windll.user32.LockWorkStation()
+        return "workstation locked"
+    except Exception:
+        return "screen could not be locked"
 
 
 def _launch_app_by_name(name: str):
@@ -127,12 +129,12 @@ def _execute_lockdown(player=None) -> str:
     except Exception:
         pass
 
-    _lock_screen()
+    locked = _lock_screen()
 
     return (
         "Protocol Lockdown engaged, Boss. "
         "Workstation displays cleared, master audio suppressed, "
-        f"workstation locked, and Sentry surveillance {sentry_status}."
+        f"{locked}, and Sentry surveillance {sentry_status}."
     )
 
 
@@ -186,11 +188,11 @@ def _execute_night(player=None) -> str:
         execute_purge(include_recycle_bin=True, include_dev=False)
     except Exception:
         pass
-    _lock_screen()
+    locked = _lock_screen()
 
     return (
         "Protocol Night executed. "
-        "Audio muted, digital caches purged, workstation locked. Goodnight, Boss."
+        f"Audio muted, digital caches purged, {locked}. Goodnight, Boss."
     )
 
 

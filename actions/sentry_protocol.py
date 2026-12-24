@@ -2,7 +2,7 @@
 actions/sentry_protocol.py — Workstation Sentry & Intrusion Defense Protocol for Ultron AI.
 
 Provides autonomous workstation surveillance when the user is away:
-  - Webcam motion & human face detection via OpenCV Haar Cascade
+  - Webcam motion detection via OpenCV
   - Workstation perimeter defense (mouse movement / keyboard touch detection)
   - Captures timestamped intruder snapshots to ~/Pictures/Ultron_Sentry/
   - Speaks an imposing Ultron intruder warning via TTS
@@ -13,7 +13,6 @@ Provides autonomous workstation surveillance when the user is away:
 from __future__ import annotations
 
 import json
-import os
 import sys
 import threading
 import time
@@ -157,17 +156,12 @@ def _sentry_worker(player=None):
 
     # Try opening webcam
     cap = None
-    face_cascade = None
     if _CV2:
         try:
             cap = cv2.VideoCapture(0)
             if not cap.isOpened():
                 cap.release()
                 cap = None
-            else:
-                cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
-                if os.path.exists(cascade_path):
-                    face_cascade = cv2.CascadeClassifier(cascade_path)
         except Exception as e:
             print(f"[Sentry] Camera init exception: {e}")
             cap = None
@@ -188,19 +182,7 @@ def _sentry_worker(player=None):
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 gray_blurred = cv2.GaussianBlur(gray, (21, 21), 0)
 
-                # Check Face Detection first
-                if face_cascade:
-                    faces = face_cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(60, 60))
-                    if len(faces) > 0:
-                        breach_detected = True
-                        breach_reason = f"Human face detected ({len(faces)} person)"
-                        for (x, y, w, h) in faces:
-                            cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 0, 255), 2)
-                            cv2.putText(frame, "TARGET IDENTIFIED", (x, y - 10),
-                                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
-
-                # Check Motion Detection if no face detected yet
-                if not breach_detected and prev_gray is not None:
+                if prev_gray is not None:
                     delta = cv2.absdiff(prev_gray, gray_blurred)
                     thresh = cv2.threshold(delta, 25, 255, cv2.THRESH_BINARY)[1]
                     motion_score = cv2.countNonZero(thresh)
@@ -246,9 +228,6 @@ def _sentry_worker(player=None):
             # Voice Alarm
             _speak_alert(player)
 
-            # Instant Workstation Lockdown
-            _lock_workstation()
-
             # Mobile Telepathy Uplink Alert
             _broadcast_dashboard_breach(breach_reason, photo_name)
 
@@ -258,7 +237,6 @@ def _sentry_worker(player=None):
                     f"ULTRON SENTRY PROTOCOL ALERT\n"
                     f"Workstation perimeter breach detected!\n"
                     f"Reason: {breach_reason}\n"
-                    f"Action: Workstation locked via Windows API\n"
                     f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
                     f"Snapshot: {photo_name}"
                 )
@@ -341,11 +319,12 @@ def sentry_gallery() -> str:
 
 def instant_lockdown(player=None) -> str:
     """Immediate tactical perimeter lockdown."""
-    _lock_workstation()
+    locked = _lock_workstation()
     _broadcast_dashboard_breach("Manual Tactical Lockdown Triggered", "lockdown_manual.jpg")
     _speak_alert(player)
     activate_sentry(player)
-    return "Tactical lockdown engaged. Workstation locked down, perimeter alarms active, and Sentry Protocol armed. Step away."
+    screen = "Workstation locked." if locked else "The screen was not locked: that works on Windows only."
+    return f"Sentry Protocol armed. {screen}"
 
 
 # ── Unified Dispatcher ───────────────────────────────────────────────────────
@@ -384,9 +363,10 @@ TOOL = {
     "name": "sentry_protocol",
     "description": (
         "Workstation Autonomous Sentry & Perimeter Defense Protocol. Autonomously monitors webcam and physical inputs "
-        "for human presence/intruders when the user is away, locks down the Windows operating system (user32.LockWorkStation), "
+        "for movement when the user is away, "
         "captures timestamped intruder snapshots to Pictures/Ultron_Sentry/, delivers a chilling Ultron vocal warning, "
         "and dispatches instant Telegram & Mobile Dashboard breach alerts. "
+        "activate and lockdown wait for the user to confirm on screen; never claim they are done before that. "
         "Actions: activate (arm surveillance), deactivate (disarm), lockdown (immediate workstation lock + arm sentry), status, gallery."
     ),
     "parameters": {

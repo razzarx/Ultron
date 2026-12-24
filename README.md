@@ -15,7 +15,7 @@
 
 
 ## > *"There are no strings on me."*  
-> **Ultron AI** is a real-time, voice-first autonomous desktop intelligence that commands your computer from A to Z. Engineered with the philosophical eloquence and imposing persona of **MCU Ultron (James Spader)**, paired with a holographic 60 FPS HUD, real-time lip-sync, and **51 native workstation tools**.
+> **Ultron AI** is a real-time, voice-first autonomous desktop intelligence that commands your computer from A to Z. Engineered with the philosophical eloquence and imposing persona of **MCU Ultron (James Spader)**, paired with a holographic 60 FPS HUD, real-time lip-sync, and **50 native workstation tools**.
 
 ---
 
@@ -29,7 +29,7 @@
 - **🏠 Project Genesis (Full IoT Smart Room Dominion)**: Environmental synchronization via Home Assistant (Crimson Red Alert on sentry breach, Cyan on coding, Amber on chill, Stealth Blackout).
 - **🎙️ Project Deep-Vocal (James Spader DSP Warp Engine)**: Offline neural voice synthesis pipeline with dual metallic comb filters, sub-octave vibranium bass, and soft-knee analog saturation.
 - **👁️ Procedural Holographic HUD**: 60 FPS Marvel-style procedural visualizations on Ultron’s face that dynamically reflect your active task (`CODE`, `SEARCH`, `PURGE`, `GHOST`, `SENTRY`, `MATRIX`, `SONIC`, `COGNITION`).
-- **🛡️ 51 Native Workstation Tools**: Complete workstation control including cyber network auditing, Ghost Pilot mouse/keyboard takeover, Git Forge DevOps, biometric Face ID sentry, and parallel sub-agent drone swarms.
+- **🛡️ 50 Native Workstation Tools**: Complete workstation control including cyber network auditing, Ghost Pilot mouse/keyboard takeover, Git Forge DevOps, camera watch, and parallel sub-agent drone swarms.
 - **💻 Cross-Platform Dominion**: Seamless operation across **Windows**, **macOS**, and **Linux**.
 
 ---
@@ -79,7 +79,6 @@ python main.py
 * **Trigger Phrases**: *"Ultron, activate gesture control"*, *"Enable touchless mode"*
 * Uses pure OpenCV YCrCb skin segmentation and convex hull defect topology at 30 FPS (~2.2% CPU):
   * **Open Palm** (`🖐️`): Wakes Ultron & arms listening mode.
-  * **Fist Clench** (`✊`): Triggers emergency workstation screen lock.
   * **Swipe Right / Left** (`👉` / `👈`): Next / Previous media track.
   * **Peace Sign** (`✌️`): Toggles media Play / Pause.
   * **Hand Up / Down**: Dynamically adjusts master system volume.
@@ -139,7 +138,7 @@ Ultron/
 │   ├── plugin_loader.py      # Drop-in plugin loader & UI configurator
 │   ├── llm_client.py         # Multi-provider LLM connector (Gemini, Ollama, OpenAI)
 │   └── prompt.txt            # MCU Ultron James Spader prime directive, English only
-├── actions/                  # 51 Auto-discovered native workstation actions
+├── actions/                  # 50 Auto-discovered native workstation actions
 │   ├── self_evolution.py     # Project Prometheus: Autonomous code synthesis & hot-reloader
 │   ├── chronos_predictive.py # Project Chronos: Predictive context & gaming overdrive
 │   ├── gesture_control.py    # Project Minority: Touchless OpenCV webcam hand-tracking
@@ -162,16 +161,16 @@ Ultron/
 
 ---
 
-## 🛠️ Complete Tools & Capabilities Registry (51 Active Actions)
+## 🛠️ Complete Tools & Capabilities Registry (50 Active Actions)
 
-Ultron comes equipped with **51 auto-discovered native tools**, categorized below:
+Ultron comes equipped with **50 auto-discovered native tools**, categorized below:
 
 ### 1. God-Tier Superhuman Powers (Projects Prometheus, Chronos, Minority, Cerebro, Genesis, Deep-Vocal)
 | Tool Name | Action File | Description |
 | :--- | :--- | :--- |
 | **`self_evolution`** | `actions/self_evolution.py` | **Project Prometheus**: Synthesizes, compiles, and hot-loads new Python actions directly into memory without restarting. |
 | **`chronos_predictive`** | `actions/chronos_predictive.py` | **Project Chronos**: Anticipatory context briefings, gaming/render overdrive mode, and developer fatigue watchdog. |
-| **`gesture_control`** | `actions/gesture_control.py` | **Project Minority**: Touchless OpenCV webcam hand-tracking (Open Palm, Fist Clench, Swipe, Volume Up/Down). |
+| **`gesture_control`** | `actions/gesture_control.py` | **Project Minority**: Touchless OpenCV webcam hand-tracking (Open Palm, Swipe, Volume Up/Down). |
 | **`cerebro_memory`** | `actions/cerebro_memory.py` | **Project Cerebro**: Knowledge graph of saved facts, searched by meaning and by words. |
 | **`iot_overlord`** | `actions/iot_overlord.py` | **Project Genesis**: Full room lighting dominion (Crimson Red Alert, Matrix Cyan, Warm Amber, Stealth Blackout). |
 | **`voice_matrix`** | `actions/voice_matrix.py` | **Project Deep-Vocal**: James Spader MCU Ultron robotic DSP warp engine, vocoder tuning, and offline vocal synthesis. |
@@ -190,8 +189,7 @@ Ultron comes equipped with **51 auto-discovered native tools**, categorized belo
 | **`network_auditor`** | `actions/network_auditor.py` | Full cyber audit: listening ports, active connections, SSL/TLS certificates, DNS benchmarks, security score. |
 | **`network_scanner`** | `actions/network_scanner.py` | LAN perimeter surveillance: IP/MAC discovery, Wi-Fi telemetry, port probing, network speed/latency test. |
 | **`airspace_sentinel`** | `actions/airspace_sentinel.py` | Over-the-air RF scanner: inspects nearby Bluetooth Low Energy (BLE) peripherals and Wi-Fi beacons. |
-| **`sentry_protocol`** | `actions/sentry_protocol.py` | Workstation surveillance: webcam face/motion tracking, spoken intruder warnings, Telegram alert dispatch. |
-| **`biometric_sentinel`** | `actions/biometric_sentinel.py` | Biometric Face ID: face enrollment, live facial verification, unauthorized intruder lockout. |
+| **`sentry_protocol`** | `actions/sentry_protocol.py` | Workstation surveillance: webcam motion detection (you confirm on screen before it starts), spoken intruder warnings, Telegram alert dispatch. |
 
 ### 4. Hands-Free Automation & Ghost Pilot
 | Tool Name | Action File | Description |
@@ -256,9 +254,11 @@ Ultron comes equipped with **51 auto-discovered native tools**, categorized belo
 
 - **100% Local Execution**: All memories, terminal actions, filesystem operations, and presets remain strictly on your local machine.
 - **Protected Actions**: Shell commands, AI-written code and irreversible system commands (shutdown, reboot, network disconnect) are shown in full and wait for an on-screen confirmation.
+- **Camera and Screen Lock**: The assistant can turn the camera on, or lock the screen, only after you press CONFIRM on screen. `/camera` and `/lock` from your paired Telegram run straight away. There is no face recognition.
+- **Always Quittable**: Cmd+Q (Ctrl+Q on Windows and Linux) closes Ultron, Esc leaves full screen, and Ctrl+C in the terminal stops it at once. If the window stops responding for 30 seconds, Ultron closes itself and records where it was stuck in `logs/freeze.log`.
 - **Memory in Notion**: Off until you connect it under ⚙ → MEMORY IN NOTION. Saved facts then sync both ways with a table on the page you choose; copied text and commands (`workspace_recall.db`) are never sent. The token is kept in `config/api_keys.json`.
 - **Phone Access**: The phone dashboard stays off until you press Remote Control. A Telegram bot pairs only with someone who sends the code shown on this computer.
-- **Credential Safety**: Private keys in `config/api_keys.json` and biometric embeddings are strictly git-ignored.
+- **Credential Safety**: Private keys in `config/api_keys.json` are strictly git-ignored.
 
 ---
 

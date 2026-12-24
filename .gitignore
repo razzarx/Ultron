@@ -12,6 +12,8 @@ config/whatsapp_web/
 memory/long_term.json
 memory/*.db
 memory/notion_sync.json
+# Face photos saved by a face recognition tool that has since been removed
+memory/boss_biometrics/
 memory/drone_reports/
 memory/hive_repo/
 

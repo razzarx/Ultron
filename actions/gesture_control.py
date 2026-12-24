@@ -14,7 +14,6 @@ import math
 import os
 from pathlib import Path
 import platform
-import subprocess
 import threading
 import time
 from typing import Any, Callable, Optional
@@ -23,7 +22,6 @@ import cv2
 import numpy as np
 
 _OS = platform.system()
-_WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if _OS == "Windows" else {}
 
 # Gesture Engine Daemon State
 _GESTURE_RUNNING = False
@@ -87,14 +85,6 @@ def _trigger_action_for_gesture(gesture: str) -> None:
     if gesture == "OPEN_PALM":
         # Wake / Listen Trigger
         print("[Minority] OPEN PALM DETECTED -> Waking Ultron / Voice Input Ready")
-    elif gesture == "FIST_CLENCH":
-        # Emergency Lockdown
-        print("[Minority] FIST CLENCH DETECTED -> Workstation Lockdown Protocol")
-        try:
-            if _OS == "Windows":
-                subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"], **_WIN_HIDE)
-        except Exception:
-            pass
     elif gesture == "SWIPE_RIGHT":
         # Next Media Track
         print("[Minority] SWIPE RIGHT DETECTED -> Next Track")
@@ -262,7 +252,7 @@ def _gesture_loop() -> None:
             frame = cv2.flip(frame, 1)
 
             gesture, _ = _detect_gesture_from_frame(frame, history_x)
-            if gesture in ("OPEN_PALM", "FIST_CLENCH", "SWIPE_RIGHT", "SWIPE_LEFT", "PEACE_SIGN", "HAND_HIGH", "HAND_LOW"):
+            if gesture in ("OPEN_PALM", "SWIPE_RIGHT", "SWIPE_LEFT", "PEACE_SIGN", "HAND_HIGH", "HAND_LOW"):
                 _trigger_action_for_gesture(gesture)
 
             time.sleep(0.033)  # ~30 FPS throttling to conserve CPU
@@ -294,7 +284,6 @@ def start_gesture_engine(camera_index: int = 0) -> str:
         "=" * 55 + "\n"
         "Optical hand-tracking initialized on camera index " + str(camera_index) + ".\n"
         "* Open Palm:    Wake Ultron / Voice Input Ready\n"
-        "* Fist Clench:  Emergency Workstation Lockdown\n"
         "* Swipe Right:  Next Media Track\n"
         "* Swipe Left:   Previous Media Track\n"
         "* Peace Sign:   Toggle Play / Pause\n"
@@ -360,7 +349,7 @@ TOOL = {
     "description": (
         "Project Minority: Spatial Gestural Mind-Control Engine for Ultron. "
         "Enables touchless OpenCV webcam hand-tracking (start) to control the workstation without contact: "
-        "Open Palm (wake), Fist Clench (lockdown), Swipe Left/Right (track skip), Peace Sign (play/pause), "
+        "Open Palm (wake), Swipe Left/Right (track skip), Peace Sign (play/pause), "
         "and Hand Raised/Lowered (volume). "
         "Can also stop the engine (stop) or inspect operational telemetry (status). "
         "Call when user asks to enable hand gesture control, touchless control, or stop spatial tracking."

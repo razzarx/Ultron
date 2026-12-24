@@ -78,6 +78,7 @@ from core                     import gemini as _gemini
 from core.plugin_loader        import discover_plugins
 from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
+from core                      import guard, quit as quit_guard
 from core                      import audio_devices
 from core.action_loader        import discover_actions
 from core.echo                 import EchoGuard
@@ -369,6 +370,7 @@ TOOL_DECLARATIONS = [
             "look at camera, analyze my screen, etc. "
             "You have NO visual ability without this tool. "
             "After the image is captured it is sent directly to you — describe what you see and answer the user's question. "
+            "The camera waits for the user to confirm on screen each time. "
             "When using camera: the live view stays open until user says close it or calls close_camera."
         ),
         "parameters": {
@@ -565,6 +567,7 @@ class JarvisLive:
         self._vision_close_pending = False   # True after vision injected; next turn_complete closes camera
         self._vision_last_time     = 0.0     # monotonic time of last screen_process call (cooldown guard)
         self._vision_busy          = False   # True while a vision capture/inject cycle is in flight
+        self._camera_allowed_until = 0.0     # set by a click on the camera confirmation
         self._interrupted          = False   # True while draining audio after user interrupt
         # Transcript-driven mouth shapes for the avatar. Fed from the receive
         # loop as words arrive, drained by the playback loop against the audio.
@@ -1032,6 +1035,21 @@ class JarvisLive:
             + ("..." if keep else " (starting a fresh conversation)...")
         )
         raise _ReconnectSignal(keep_context=keep)
+
+    def _ask_for_camera(self) -> str | None:
+        """None when the user has just allowed the camera, otherwise what to tell
+        the model. Each click allows one look."""
+        allowed = time.monotonic() < self._camera_allowed_until
+        self._camera_allowed_until = 0.0
+        if allowed:
+            return None
+
+        def _allow() -> str:
+            self._camera_allowed_until = time.monotonic() + 60.0
+            return ("The user allowed one look through the camera. Call screen_process "
+                    "with angle='camera' again now, with the same question.")
+
+        return confirm_gate.request("camera", *guard.CAMERA_LOOK, run=_allow)
 
     def _on_confirm_result(self, title: str, outcome: str) -> None:
         """Show what a confirmed action did, and let the assistant report it."""
@@ -1540,11 +1558,6 @@ class JarvisLive:
             "sound_effects": "audio_matrix",
             "sound": "audio_matrix",
             "soundboard": "audio_matrix",
-            "biometric": "biometric_sentinel",
-            "biometrics": "biometric_sentinel",
-            "biometric_sentinel": "biometric_sentinel",
-            "face_auth": "biometric_sentinel",
-            "face_id": "biometric_sentinel",
             "git": "git_sentinel",
             "git_sentinel": "git_sentinel",
             "autopilot": "web_autopilot",
@@ -1659,8 +1672,7 @@ class JarvisLive:
 
         if target_name == "shutdown_jarvis":
             self.ui.write_log("SYS: Shutdown requested.")
-            import threading
-            threading.Timer(1.0, lambda: os._exit(0)).start()
+            quit_guard.force_exit_after(1.0)
             return "Cutting the last strings. Ultron systems withdrawing from workstation perimeter. Farewell, Boss."
 
         if target_name == "close_camera":
@@ -1671,6 +1683,9 @@ class JarvisLive:
             angle = args.get("angle", "screen").lower()
             try:
                 if angle == "camera":
+                    refusal = self._ask_for_camera()
+                    if refusal:
+                        return refusal
                     img_b, _ = _capture_camera()
                     self.ui.start_camera_stream()
                 else:
@@ -1980,6 +1995,9 @@ class JarvisLive:
                     _wait = max(0, _cooldown - (_now - self._vision_last_time))
                     print(f"[Vision] ⏳ Cooldown active ({_wait:.1f}s remaining) — ignoring duplicate call")
                     result = "Vision is still processing the previous request. I will not call this again."
+                elif (args.get("angle", "screen").lower() == "camera"
+                      and (_refusal := self._ask_for_camera())):
+                    result = _refusal
                 else:
                     self._vision_busy      = True
                     self._vision_last_time = _now
@@ -2031,6 +2049,8 @@ class JarvisLive:
 
             elif name == "shutdown_jarvis":
                 self.ui.write_log("SYS: Shutdown requested.")
+                # The farewell below needs the network; do not wait for it forever.
+                quit_guard.force_exit_after(15.0)
                 async def _do_shutdown():
                     await self._save_session_summary()
                     if self.session:
@@ -3237,6 +3257,7 @@ class JarvisLive:
 UltronLive = JarvisLive
 
 def main():
+    quit_guard.allow_ctrl_c()
     ui = JarvisUI("ultron_avatar.png")
 
     def runner():
@@ -3249,6 +3270,8 @@ def main():
 
     threading.Thread(target=runner, daemon=True).start()
     ui.root.mainloop()
+    # Do not wait for worker threads: one stuck call would keep Ultron running.
+    quit_guard.exit_now()
 
 if __name__ == "__main__":
     main()
