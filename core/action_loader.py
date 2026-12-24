@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from core import confirm, guard
+
 _NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 _DEFAULT_PARAMS = {"type": "OBJECT", "properties": {}}
 _CTX_KEYS = ("player", "speak", "response", "session_memory")
@@ -110,6 +112,22 @@ class ActionRegistry:
         rec = self._actions.get(name)
         if rec is None or not rec.valid:
             return f"Action '{name}' is not available."
+
+        if name in guard.INPUT_TOOLS and confirm.pending_title():
+            return ("A confirmation is waiting on screen and only the user may answer "
+                    "it, so mouse and keyboard control is paused until they do.")
+        gate = guard.needs_confirmation(name, parameters)
+        if gate:
+            # Copied, so what runs is what was shown.
+            frozen = dict(parameters)
+            return confirm.request(
+                key=name, title=gate[0], detail=gate[1],
+                run=lambda: self._run_now(rec, frozen, ctx),
+            )
+        return self._run_now(rec, parameters, ctx)
+
+    def _run_now(self, rec: ActionRecord, parameters: dict, ctx: dict | None) -> str:
+        name = rec.name
         try:
             return _call_handler(rec.handler, parameters, ctx or {}) or "Done."
         except Exception as e:

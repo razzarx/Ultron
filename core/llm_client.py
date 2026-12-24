@@ -685,7 +685,11 @@ def call_unified(
         if sys_msg:
             payload["systemInstruction"] = {"parts": [{"text": sys_msg}]}
 
-        models_to_try = [m] if m else ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"]
+        # A Live model only speaks over the voice connection; text requests, such
+        # as the ones from Telegram, need an ordinary one.
+        if "live" in (m or "").lower():
+            m = ""
+        models_to_try = [m] if m else ["gemini-3.5-flash", "gemini-2.5-flash"]
         last_err = None
         for mod in models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={gemini_key}"

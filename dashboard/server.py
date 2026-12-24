@@ -458,9 +458,9 @@ def _read(name: str) -> str:
 
 
 # ── Dashboard Global Instance & Helpers ─────────────────────────────────────
-_GLOBAL_DASHBOARD: "DashboardServer" | None = None
+_GLOBAL_DASHBOARD: "DashboardServer | None" = None
 
-def get_dashboard() -> "DashboardServer" | None:
+def get_dashboard() -> "DashboardServer | None":
     """Returns singleton instance of DashboardServer if running."""
     return _GLOBAL_DASHBOARD
 

@@ -51,7 +51,7 @@ except Exception as _e:            # noqa: BLE001 - reported, never fatal
 
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
+    QMainWindow, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QGraphicsScene, QGraphicsView,
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar,
 )
@@ -1485,14 +1485,15 @@ PROVIDER_INFO = {
     "gemini": {
         "name": "Google Gemini",
         "models": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
+            "gemini-3.8-live",
             "gemini-3.5-flash",
             "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-live-preview",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-2.5-pro",
         ],
-        "default_model": "gemini-2.5-flash",
+        # The live model: with Gemini it is the only one that can use the tools.
+        "default_model": "gemini-3.8-live",
         "key_label": "GEMINI API KEY",
         "key_placeholder": "AIzaSy...",
         "has_url": False,
@@ -2480,17 +2481,30 @@ class ConfirmBanner(_HudOverlay):
         hdr.setStyleSheet(f"color: {C.ACC}; background: transparent;")
         lay.addWidget(hdr)
 
+        # Plain text only: the title and detail can carry a command or code the
+        # model wrote, and markup in it could hide the part that matters.
         ttl = QLabel(title)
+        ttl.setTextFormat(Qt.TextFormat.PlainText)
         ttl.setWordWrap(True)
         ttl.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
         ttl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
         lay.addWidget(ttl)
 
-        if detail:
+        if len(detail) > 160 or "\n" in detail:
+            # Shown whole, with a scroll bar, rather than cut short.
+            box = QPlainTextEdit(detail)
+            box.setReadOnly(True)
+            box.setFixedHeight(190)
+            box.setFont(QFont("Courier New", 9))
+            box.setStyleSheet(f"color: {C.TEXT}; background: rgba(0,0,0,120); "
+                              f"border: 1px solid {C.BORDER};")
+            lay.addWidget(box)
+        elif detail:
             dtl = QLabel(detail)
+            dtl.setTextFormat(Qt.TextFormat.PlainText)
             dtl.setWordWrap(True)
-            dtl.setFont(QFont("Courier New", 8))
-            dtl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+            dtl.setFont(QFont("Courier New", 9))
+            dtl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
             lay.addWidget(dtl)
 
         row = QHBoxLayout(); row.setSpacing(8)

@@ -58,7 +58,7 @@ def get_ai_model() -> str:
         return str(cfg["ai_model"]).strip()
     # Provider-specific fallbacks
     defaults = {
-        "gemini": "gemini-2.5-flash",
+        "gemini": "gemini-3.8-live",
         "ollama": "llama3.2",
         "gpt": "gpt-4o",
         "nvidia_nim": "meta/llama-3.3-70b-instruct",

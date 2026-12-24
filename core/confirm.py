@@ -41,9 +41,9 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 # A pending confirmation is abandoned after this long. Chosen to outlast a
-# normal "hang on, let me look at the screen" pause without leaving a live
-# shutdown button sitting on the HUD for the rest of the day.
-TIMEOUT_SECONDS = 90.0
+# normal "hang on, let me look at the screen" pause, and to read a page of code,
+# without leaving a live shutdown button on the HUD for the rest of the day.
+TIMEOUT_SECONDS = 300.0
 
 
 @dataclass
@@ -63,12 +63,32 @@ _lock = threading.Lock()
 _show_cb: Optional[Callable[[str, str], None]] = None
 _hide_cb: Optional[Callable[[], None]] = None
 _log_cb:  Optional[Callable[[str], None]] = None
+# (title, outcome) once the user has answered. The tool call returned long ago, so
+# this is the only way the assistant learns what a confirmed command printed.
+_result_cb: Optional[Callable[[str, str], None]] = None
 
 
-def bind(show, hide, log=None) -> None:
+def bind(show, hide, log=None, result=None) -> None:
     """Wire this module to the HUD. Called once from main.py at startup."""
-    global _show_cb, _hide_cb, _log_cb
-    _show_cb, _hide_cb, _log_cb = show, hide, log
+    global _show_cb, _hide_cb, _log_cb, _result_cb
+    _show_cb, _hide_cb, _log_cb, _result_cb = show, hide, log, result
+
+
+def _report(title: str, outcome: str) -> None:
+    if _result_cb:
+        try:
+            _result_cb(title, outcome)
+        except Exception:
+            pass
+
+
+def _visible(text: str) -> str:
+    """Spell out invisible and direction-changing characters, so the text on the
+    banner cannot look different from what will actually run."""
+    return "".join(
+        ch if ch.isprintable() or ch in "\n\t" else f"\\u{ord(ch):04x}"
+        for ch in text
+    )
 
 
 def _log(msg: str) -> None:
@@ -93,7 +113,14 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
         return (f"I cannot confirm '{title}' right now because the interface is "
                 f"not available, so I have not done it.")
 
+    title, detail = _visible(title), _visible(detail)
+
     with _lock:
+        # Never swap what is behind the banner: the user could be about to press
+        # CONFIRM on the thing they have just read.
+        if _pending is not None and time.monotonic() - _pending.at <= TIMEOUT_SECONDS:
+            return ("There is already a confirmation waiting on screen, so I have "
+                    "not done this. Ask the user to answer that one first.")
         _pending = _Pending(key=key, title=title, detail=detail,
                             run=run, at=time.monotonic())
 
@@ -134,18 +161,22 @@ def resolve(accepted: bool) -> None:
 
     if time.monotonic() - p.at > TIMEOUT_SECONDS:
         _log(f"SYS: Confirmation expired — {p.title}")
+        _report(p.title, "The confirmation expired. Nothing was run.")
         return
 
     if not accepted:
         _log(f"SYS: Cancelled — {p.title}")
+        _report(p.title, "The user cancelled it. Nothing was run.")
         return
 
     def _worker():
         try:
             result = p.run() or "Done."
             _log(f"SYS: Confirmed — {p.title}. {result}")
+            _report(p.title, str(result))
         except Exception as e:
             _log(f"ERR: {p.title} failed — {e}")
+            _report(p.title, f"It failed: {e}")
 
     threading.Thread(target=_worker, daemon=True,
                      name=f"confirm-{p.key}").start()
