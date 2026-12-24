@@ -173,17 +173,17 @@ def _record(cur: sqlite3.Cursor, node_id: int, source: str, content: dict, now: 
                 (node_id, (source or "").strip(), json.dumps(content, ensure_ascii=False), now))
 
 
-def _origins(cur: sqlite3.Cursor, node_id: int) -> list[dict]:
+def _origins(cur: sqlite3.Cursor, node_id: int, current: set[str]) -> list[dict]:
     """The saves that the current values came from, oldest first, each with the
-    names of the values it supplied. A save whose values were all replaced since
-    is left out."""
+    names of the values it supplied. A save whose values were all replaced or removed
+    since is left out. `current` are the names the node has now."""
     cur.execute("SELECT id, source, content, saved_at FROM node_history WHERE node_id = ? ORDER BY id",
                 (node_id,))
     saves = cur.fetchall()
     supplied_by = {name: i for i, _source, content, _at in saves for name in json.loads(content)}
     origins = []
     for i, source, _content, saved_at in saves:
-        names = [name for name, supplier in supplied_by.items() if supplier == i]
+        names = [name for name, supplier in supplied_by.items() if supplier == i and name in current]
         if names:
             origins.append({"source": source, "saved_at": saved_at, "names": names})
     return origins
@@ -248,6 +248,79 @@ def upsert_node(
                   json.dumps(merged, ensure_ascii=False), now, node_id))
 
         return node_id
+    finally:
+        conn.close()
+
+
+def _snapshot(row: tuple) -> dict:
+    entity, node_type, label, props = row
+    try:
+        properties = json.loads(props or "{}")
+    except ValueError:
+        properties = {}
+    return {"entity": entity, "type": node_type, "label": label, "properties": properties}
+
+
+def all_nodes() -> list[dict]:
+    """Every node with its sources and connections, for showing outside Ultron."""
+    conn = _get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id, entity, node_type, label, properties FROM nodes ORDER BY id")
+        nodes = {row[0]: _snapshot(row[1:]) for row in cur.fetchall()}
+        for i, node in nodes.items():
+            node["origins"] = _origins(cur, i, {"label", *node["properties"]})
+            node["connections"] = []
+        for src, relation, tgt in cur.execute(
+                "SELECT source_id, relation, target_id FROM edges ORDER BY id").fetchall():
+            if src in nodes and tgt in nodes:
+                nodes[src]["connections"].append((relation, nodes[tgt]["label"]))
+        return list(nodes.values())
+    finally:
+        conn.close()
+
+
+def replace_node(entity: str, expected: dict | None, new: dict | None, source: str = "") -> bool:
+    """Set a node to exactly `new` (type, label, properties), or delete it with its
+    connections when `new` is None. Unlike upsert_node this can also take values away.
+
+    `expected` is the node as the caller last saw it, or None for a node that should
+    not exist yet. Does nothing and returns False when that is no longer true."""
+    now = time.time()
+    conn = _get_db()
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")      # nobody may write between check and change
+            cur = conn.cursor()
+            cur.execute("SELECT id, entity, node_type, label, properties FROM nodes WHERE entity = ?",
+                        (entity,))
+            row = cur.fetchone()
+            saved = _snapshot(row[1:]) if row else None
+            seen = {k: expected[k] for k in ("entity", "type", "label", "properties")} if expected else None
+            if saved != seen:
+                return False
+            if new is None:
+                if row:
+                    cur.execute("DELETE FROM edges WHERE source_id = ? OR target_id = ?", (row[0], row[0]))
+                    cur.execute("DELETE FROM node_vectors WHERE node_id = ?", (row[0],))
+                    cur.execute("DELETE FROM node_history WHERE node_id = ?", (row[0],))
+                    cur.execute("DELETE FROM nodes WHERE id = ?", (row[0],))
+                return True
+            values = (new["type"], new["label"], json.dumps(new["properties"], ensure_ascii=False), now)
+            if row:
+                node_id = row[0]
+                cur.execute("UPDATE nodes SET node_type = ?, label = ?, properties = ?, updated_at = ? "
+                            "WHERE id = ?", (*values, node_id))
+            else:
+                cur.execute("INSERT INTO nodes (node_type, label, properties, updated_at, entity, created_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?)", (*values, entity, now))
+                node_id = cur.lastrowid
+            before = {"label": saved["label"], **saved["properties"]} if saved else {}
+            after = {"label": new["label"], **new["properties"]}
+            given = {k: v for k, v in after.items() if k not in before or before[k] != v}
+            if given:
+                _record(cur, node_id, source, given, now)
+        return True
     finally:
         conn.close()
 
@@ -347,7 +420,7 @@ def semantic_query(query: str, top_k: int = 5, depth: int = 1) -> list[dict]:
                 "type": ntype,
                 "label": lbl,
                 "properties": props,
-                "origins": _origins(cur, nid),
+                "origins": _origins(cur, nid, {"label", *props}),
                 "relevance_score": round(score, 3),
                 "connections": connections,
             })

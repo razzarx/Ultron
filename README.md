@@ -254,6 +254,7 @@ Ultron comes equipped with **51 auto-discovered native tools**, categorized belo
 
 - **100% Local Execution**: All memories, terminal actions, filesystem operations, and presets remain strictly on your local machine.
 - **Protected Actions**: Shell commands, AI-written code and irreversible system commands (shutdown, reboot, network disconnect) are shown in full and wait for an on-screen confirmation.
+- **Memory in Notion**: Off until you connect it under ⚙ → MEMORY IN NOTION. Saved facts then sync both ways with a table on the page you choose; copied text and commands (`workspace_recall.db`) are never sent. The token is kept in `config/api_keys.json`.
 - **Phone Access**: The phone dashboard stays off until you press Remote Control. A Telegram bot pairs only with someone who sends the code shown on this computer.
 - **Credential Safety**: Private keys in `config/api_keys.json` and biometric embeddings are strictly git-ignored.
 

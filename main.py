@@ -695,6 +695,10 @@ class JarvisLive:
                                                notify=self.ui.write_log)
         self.ui.on_telegram_update = self._on_telegram_config_update
 
+        # ── Saved facts in Notion ────────────────────────────────────────────
+        from memory import notion_sync
+        notion_sync.start(notify=self.ui.write_log)
+
         # ── Proactive Screen Mind-Reader Hotkey (Ctrl+Alt+S) ─────────────────
         self._screen_hotkey = None
         try:

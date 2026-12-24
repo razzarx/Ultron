@@ -192,6 +192,18 @@ def save_telegram_config(token: str, chat_id: str = "", enabled: bool = True) ->
     CONFIG_FILE.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
 
+def get_notion_config() -> dict:
+    """Token, parent page and database of the Notion copy of the memory."""
+    cfg = load_api_keys()
+    return {name: str(cfg.get(f"notion_{name}") or "").strip()
+            for name in ("token", "page_id", "database_id")}
+
+
+def save_notion_config(token: str, page_id: str, database_id: str) -> None:
+    _patch_config(notion_token=token.strip(), notion_page_id=page_id,
+                  notion_database_id=database_id)
+
+
 # ── Assistant voice & speech options ─────────────────────────────────────────
 VOICE_OPTIONS = {
     "Ultron": {
