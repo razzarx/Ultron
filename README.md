@@ -255,7 +255,7 @@ Ultron comes equipped with **50 auto-discovered native tools**, categorized belo
 - **100% Local Execution**: All memories, terminal actions, filesystem operations, and presets remain strictly on your local machine.
 - **Protected Actions**: Shell commands, AI-written code and irreversible system commands (shutdown, reboot, network disconnect) are shown in full and wait for an on-screen confirmation.
 - **Camera and Screen Lock**: The assistant can turn the camera on, or lock the screen, only after you press CONFIRM on screen. `/camera` and `/lock` from your paired Telegram run straight away. There is no face recognition.
-- **Always Quittable**: Cmd+Q (Ctrl+Q on Windows and Linux) closes Ultron, Esc leaves full screen, and Ctrl+C in the terminal stops it at once. If the window stops responding for 30 seconds, Ultron closes itself and records where it was stuck in `logs/freeze.log`.
+- **Always Quittable**: Cmd+Q (Ctrl+Q on Windows and Linux) closes Ultron, Esc leaves full screen (on a Mac Ultron only enlarges its window and never uses macOS full screen), and Ctrl+C in the terminal stops it at once. If the window stops responding for 30 seconds, Ultron closes itself and records where it was stuck in `logs/freeze.log`.
 - **Memory in Notion**: Off until you connect it under ⚙ → MEMORY IN NOTION. Saved facts then sync both ways with a table on the page you choose; copied text and commands (`workspace_recall.db`) are never sent. The token is kept in `config/api_keys.json`.
 - **Phone Access**: The phone dashboard stays off until you press Remote Control. A Telegram bot pairs only with someone who sends the code shown on this computer.
 - **Credential Safety**: Private keys in `config/api_keys.json` are strictly git-ignored.

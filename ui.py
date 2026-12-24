@@ -3834,6 +3834,15 @@ class MainWindow(QMainWindow):
             apply_ui_accent(_ui_color)
 
         self.setWindowTitle(f"{_display} — {APP_VERSION}")
+        if _OS == "Darwin":
+            # macOS full screen is a separate Space. When the app ends while in it,
+            # the empty Space can stay on screen and cover everything else. Nothing
+            # can tidy up after a crash or a kill, so Ultron never enters it:
+            # without the full-screen hint the green button enlarges the window.
+            W = Qt.WindowType
+            self.setWindowFlags(W.Window | W.CustomizeWindowHint | W.WindowTitleHint
+                                | W.WindowSystemMenuHint | W.WindowMinMaxButtonsHint
+                                | W.WindowCloseButtonHint)
         self.setMinimumSize(_MIN_W, _MIN_H)
         self.resize(_DEFAULT_W, _DEFAULT_H)
 
@@ -4720,8 +4729,10 @@ class MainWindow(QMainWindow):
             self._log.append_log(f"ERR: Shortcut failed — {e}")
 
     def _toggle_fullscreen(self):
-        if self.isFullScreen():
+        if self.isFullScreen() or (_OS == "Darwin" and self.isMaximized()):
             self.showNormal()
+        elif _OS == "Darwin":
+            self.showMaximized()     # never native full screen, see __init__
         else:
             self.showFullScreen()
 
@@ -5223,7 +5234,7 @@ class MainWindow(QMainWindow):
             lay.addWidget(button)
             return button
 
-        fs_btn = _row(QPushButton("⛶  FULLSCREEN  [F11]"), self._BTN_DIM)
+        fs_btn = _row(QPushButton("⛶  LARGE WINDOW  [F11]" if _OS == "Darwin" else "⛶  FULLSCREEN  [F11]"), self._BTN_DIM)
         fs_btn.clicked.connect(self._toggle_fullscreen)
 
         self._brief_btn = _row(QPushButton())
@@ -5824,7 +5835,7 @@ class MainWindow(QMainWindow):
             l.setStyleSheet(f"color: {color}; background: transparent;")
             return l
 
-        lay.addWidget(_fl(("[F4] Mute  ·  [Esc] Leave fullscreen  ·  "
+        lay.addWidget(_fl(("[F4] Mute  ·  [Esc] Stop talking, leave fullscreen  ·  "
                         + ("[Cmd+Q] Quit" if _OS == "Darwin" else "[Ctrl+Q] Quit"))))
         lay.addStretch()
         lay.addWidget(_fl("By FatihMakes", C.PRI_DIM))

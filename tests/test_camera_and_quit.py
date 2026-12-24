@@ -141,6 +141,7 @@ quit.allow_ctrl_c()
 from ui import JarvisUI
 from PyQt6.QtCore import QTimer, Qt
 from PyQt6.QtTest import QTest
+{before}
 ui = JarvisUI("ultron_avatar.png")
 threading.Thread(target=time.sleep, args=(600,)).start()
 win = ui._win
@@ -154,12 +155,12 @@ quit.exit_now()
 
 
 class QuitTest(unittest.TestCase):
-    def _start(self, act):
+    def _start(self, act, before=''):
         try:
             import PyQt6.QtTest  # noqa: F401
         except Exception as e:
             self.skipTest(f"PyQt6 is not installed: {e}")
-        p = subprocess.Popen([sys.executable, "-c", _APP.format(root=str(ROOT), act=act)],
+        p = subprocess.Popen([sys.executable, "-c", _APP.format(root=str(ROOT), act=act, before=before)],
                              cwd=ROOT, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(p.stdout.close)
@@ -177,6 +178,16 @@ class QuitTest(unittest.TestCase):
         p = self._start("win.showFullScreen(); win.activateWindow(); "
                         "QTest.keyClick(win, Qt.Key.Key_Escape); "
                         "quit.exit_now(7 if not win.isFullScreen() else 1)")
+        self.assertEqual(p.wait(30), 7)
+
+    def test_mac_never_uses_native_full_screen(self):
+        # An ended app can leave its full-screen Space covering the Mac.
+        p = self._start("win._toggle_fullscreen(); "
+                        "big = win.isMaximized() and not win.isFullScreen(); "
+                        "hint = win.windowFlags() & Qt.WindowType.WindowFullscreenButtonHint; "
+                        "win._toggle_fullscreen(); "
+                        "quit.exit_now(7 if big and not hint and not win.isMaximized() else 1)",
+                        before="import ui as u; u._OS = 'Darwin'")
         self.assertEqual(p.wait(30), 7)
 
     @unittest.skipIf(os.name == "nt", "signals work differently on Windows")
