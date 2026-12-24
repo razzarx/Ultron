@@ -34,6 +34,20 @@
 
 ---
 
+## 🧪 Test Version: Upgrades from Mark 58
+
+Ultron's face, voice, memory and safety confirmations are the same. New here:
+
+- **Background tasks**: "Research electric cars for ten minutes" runs while you keep talking, and carries on after a restart. Tasks can read the web and the files you give them; they cannot run code or control the computer.
+- **Checked research reports**: every quote is compared with the page it came from, and the report in `reports/` says how many matched.
+- **Routines**: reminders, instructions and tasks at set times, with quiet hours. The opening briefing, check-in and news watch are routines too, so you can move them or turn them off.
+- **Window control (macOS)**: "put Notes on the left", "minimize Chrome". macOS asks once for the Accessibility permission.
+- **New screen design**: panels around Ultron's face, with colours, background, motion and panels under **LOOK**.
+
+Credit and licence: [NOTICE.md](NOTICE.md).
+
+---
+
 ## 🚀 Quick Start
 
 ### 1. Clone & Install
@@ -264,4 +278,4 @@ Ultron comes equipped with **50 auto-discovered native tools**, categorized belo
 
 ## 📄 License
 
-This project is licensed under the **MIT License**.
+This project is licensed under the **MIT License**, except the parts from Mark 58 by FatihMakes, which are **CC BY-NC 4.0** (non-commercial). See [NOTICE.md](NOTICE.md).

@@ -101,7 +101,7 @@ TOOL = {
         "Hands a bigger request to a team: a coordinator splits it between the user's own Hive "
         "agents (such as researcher, builder or critic), which share one memory, then merges their work into one answer. Use it "
         "for questions that need research plus comparison, planning or code, or when the user asks for "
-        "the hive, Jarvis, the swarm or several agents. For one quick fact use web_search. It works in the "
+        "the hive, Jarvis, the swarm or several agents. For one quick fact use web_search; for one long research report or a task with a time budget use background_tasks. It works in the "
         "background: 'run' returns at once, and 'result' gives the finished answer."
     ),
     "parameters": {

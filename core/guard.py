@@ -68,6 +68,11 @@ def needs_confirmation(name: str, parameters: dict | None) -> Optional[tuple[str
         return (f"Install and run new code as '{tool}'?",
                 _text(p.get("code")) or "No code supplied: a placeholder tool will be created.")
 
+    if name == "file_processor":
+        if action not in ("run", "test"):
+            return None
+        return ("Run this file on your computer?", _text(p.get("file_path")) or "No file named")
+
     if name == "code_helper":
         if action in _CODE_HELPER_SAFE:
             return None

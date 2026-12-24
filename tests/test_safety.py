@@ -30,7 +30,7 @@ class GateTest(unittest.TestCase):
                      hide=lambda: None, result=result)
         self.addCleanup(self._reset)
         names = ["system_command", "self_evolution", "code_helper", "dev_agent",
-                 "computer_control", "ghost_pilot", "weather_report"]
+                 "computer_control", "ghost_pilot", "weather_report", "file_processor"]
         self.registry = ActionRegistry(
             {n: ActionRecord(name=n, handler=self._handler(n), valid=True) for n in names},
             lambda m: None)
@@ -59,6 +59,7 @@ class GateTest(unittest.TestCase):
             ("code_helper", {"action": "build"}),
             ("code_helper", {}),
             ("dev_agent", {"description": "a game"}),
+            ("file_processor", {"action": "run", "file_path": "a.py"}),
         ]:
             with self.subTest(name=name, params=params):
                 confirm._pending = None
@@ -66,7 +67,7 @@ class GateTest(unittest.TestCase):
                 self.assertEqual(self.ran, [])
 
     def test_harmless_calls_are_not_interrupted(self):
-        for name, params in [("weather_report", {}), ("code_helper", {"action": "explain"}),
+        for name, params in [("weather_report", {}), ("file_processor", {"action": "summarize"}), ("code_helper", {"action": "explain"}),
                              ("self_evolution", {"action": "list"}),
                              ("computer_control", {"action": "click"})]:
             self.assertEqual(self.registry.run(name, params), f"{name} output")
