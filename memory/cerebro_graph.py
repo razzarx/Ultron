@@ -3,14 +3,15 @@ memory/cerebro_graph.py — Project Cerebro: Infinite Neural Memory Vector Graph
 
 Implements a local, high-performance SQLite Knowledge Graph with:
 1. Entity-Relationship nodes and weighted directed edges.
-2. TF-IDF search over words and character 3-grams, scored by cosine similarity. It matches
-   spelling, not meaning: "plane tickets" does not find "IndiGo flight".
+2. Search by meaning (memory/embeddings.py) combined with TF-IDF search over words and
+   character 3-grams, which also works alone when no embedding model is available.
 3. Multi-hop sub-graph traversal for deep context synthesis.
 """
 from __future__ import annotations
 
 import collections
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 import os
@@ -19,6 +20,10 @@ import re
 import sqlite3
 import time
 from typing import Any, Optional
+
+import numpy as np
+
+from memory import embeddings
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _DB_PATH = _BASE_DIR / "memory" / "cerebro_graph.db"
@@ -55,6 +60,13 @@ def _get_db() -> sqlite3.Connection:
                 FOREIGN KEY(target_id) REFERENCES nodes(id) ON DELETE CASCADE
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS node_vectors (
+                node_id INTEGER PRIMARY KEY,
+                fingerprint TEXT,
+                vector BLOB
+            )
+        """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nodes_entity ON nodes(entity)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_edges_src ON edges(source_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_edges_tgt ON edges(target_id)")
@@ -64,7 +76,7 @@ def _get_db() -> sqlite3.Connection:
 def _tokenize(text: str) -> list[str]:
     """Extract clean words and character 3-grams for semantic fuzzy indexing."""
     clean = (text or "").lower()
-    words = re.findall(r"\b[a-zA-Z0-9_-]{2,}\b", clean)
+    words = re.findall(r"\b[\w-]{2,}\b", clean)      # any alphabet, not only Latin
     # Character 3-grams for sub-word matching
     trigrams = [clean[i:i+3] for i in range(len(clean) - 2) if " " not in clean[i:i+3]]
     return words + trigrams[:60]
@@ -94,6 +106,54 @@ def _rank(query: str, documents: dict[int, str]) -> list[tuple[int, float]]:
             scored.append((i, score))
     scored.sort(key=lambda pair: pair[1], reverse=True)
     return scored
+
+
+# How many facts one search may send to be embedded. Each is embedded once and
+# kept, so a large old memory catches up over a few searches.
+_EMBED_PER_SEARCH = 64
+# Standard constant for merging rankings: how much the very top places dominate.
+_FUSION_K = 60
+
+
+def _rank_by_meaning(conn: sqlite3.Connection, query: str,
+                     documents: dict[int, tuple[str, str]],
+                     first: list[int]) -> list[tuple[int, float]]:
+    """(id, similarity) best first, or [] when no embedding model is available.
+
+    `first` are the ids to embed before others when not all fit in this search."""
+    if not documents or not embeddings.available():
+        return []
+    prints = {i: hashlib.sha256(f"{embeddings.MODEL}\n{title}\n{text}".encode()).hexdigest()
+              for i, (title, text) in documents.items()}
+    vectors = {i: np.frombuffer(blob, dtype=np.float32)
+               for i, fingerprint, blob in
+               conn.execute("SELECT node_id, fingerprint, vector FROM node_vectors")
+               if prints.get(i) == fingerprint}      # an edited fact is embedded again
+    # Word matches first, then the newest. A fact left out here gets no points for
+    # meaning, so an unrelated one could otherwise overtake an obvious match.
+    queue = dict.fromkeys([*first, *sorted(documents, reverse=True)])
+    missing = [i for i in queue if i not in vectors][:_EMBED_PER_SEARCH]
+
+    result = embeddings.embed(query, [documents[i] for i in missing])
+    if result is None:
+        return []
+    wanted, fresh = result
+    with conn:
+        conn.executemany("INSERT OR REPLACE INTO node_vectors VALUES (?, ?, ?)",
+                         [(i, prints[i], v.tobytes()) for i, v in zip(missing, fresh)])
+    vectors.update(zip(missing, fresh))
+    scored = [(i, float(np.dot(wanted, v))) for i, v in vectors.items()]
+    scored.sort(key=lambda pair: pair[1], reverse=True)
+    return scored
+
+
+def _merge(*rankings: list[tuple[int, float]]) -> list[int]:
+    """One order from several rankings whose scores are not comparable."""
+    points: dict[int, float] = collections.defaultdict(float)
+    for ranking in rankings:
+        for place, (i, _score) in enumerate(ranking):
+            points[i] += 1.0 / (_FUSION_K + place)
+    return sorted(points, key=lambda i: points[i], reverse=True)
 
 
 def upsert_node(
@@ -179,14 +239,24 @@ def link_entities(
 
 def semantic_query(query: str, top_k: int = 5, depth: int = 1) -> list[dict]:
     """
-    Performs cosine vector RAG search across the graph, then traverses connected subgraphs.
+    Finds the facts closest to the query by meaning and by words, with their connections.
+
+    Search by meaning always has a closest fact, even when nothing is relevant, so the
+    caller has to judge the results. A fact whose identifier is the query comes first.
     """
     conn = _get_db()
     try:
         cur = conn.cursor()
         cur.execute("SELECT id, entity, label, properties FROM nodes")
-        documents = {i: f"{entity} {label} {props}" for i, entity, label, props in cur.fetchall()}
-        top_nodes = _rank(query, documents)[:top_k]
+        rows = cur.fetchall()
+        by_words = _rank(query, {i: f"{ent} {label} {props}" for i, ent, label, props in rows})
+        by_meaning = _rank_by_meaning(
+            conn, query, {i: (label, f"{ent} {props}") for i, ent, label, props in rows},
+            first=[i for i, _score in by_words])
+        exact = [i for i, ent, _label, _props in rows if ent == (query or "").strip().lower()]
+        order = exact + [i for i in _merge(by_meaning, by_words) if i not in exact]
+        scores = dict(by_words) | dict(by_meaning)
+        top_nodes = [(i, scores.get(i, 0.0)) for i in order[:top_k]]
 
         results = []
         for n_id, score in top_nodes:
