@@ -148,7 +148,8 @@ Ultron/
 │   ├── voice_matrix.py       # Project Deep-Vocal: James Spader DSP modulation telemetry
 │   ├── web_autopilot.py      # Web flight booking prep & multi-step browsing
 │   ├── sentry_protocol.py    # Perimeter lockdown & mobile breach broadcast
-│   └── drone_swarm.py        # Parallel sub-agent worker swarm & 3D HUD telemetry
+│   ├── hive.py               # Starts the hive (core/hive.py) in the background
+│   └── drone_swarm.py        # Single background drones: research, prices, hardware
 ├── memory/
 │   ├── cerebro_graph.py      # SQLite Knowledge Graph & search by meaning and words
 │   ├── cerebro_graph.db      # Neural graph database with entities, edges & embeddings
@@ -219,7 +220,8 @@ Ultron comes equipped with **51 auto-discovered native tools**, categorized belo
 | **`browser_control`** | `actions/browser_control.py` | Playwright browser driver: opens URLs, switches tabs, scrolls, clicks, and inputs form data. |
 | **`bounty_hunter`** | `actions/bounty_hunter.py` | Autonomous e-commerce intelligence: tracks price drops, product availability, and discount alerts. |
 | **`flight_finder`** | `actions/flight_finder.py` | Travel intelligence: scans airline routes, ticket fares, flight schedules, and connection options. |
-| **`drone_swarm`** | `actions/drone_swarm.py` | Background sub-agent swarms: parallel headless workers for deep research, crypto tickers, and hardware sentries. |
+| **`hive`** | `actions/hive.py`, `core/hive.py` | A coordinator splits a request between specialists that share the memory graph, then merges their work and lists who did what. The specialists are the `.claude/agents/*.md` files in your Hive folder (`hive_path` in `config/api_keys.json`, or a folder named `Hive` in your home folder, in Documents or beside this one). Without it, four built-in ones are used. They cannot run, send or change anything. Their instructions are sent to the AI provider you chose. One request makes up to about ten AI and search calls. |
+| **`drone_swarm`** | `actions/drone_swarm.py` | Single background drones for research on one topic, crypto prices and hardware watching. |
 
 ### 7. Vision, Audio Matrix & Telepathy
 | Tool Name | Action File | Description |
