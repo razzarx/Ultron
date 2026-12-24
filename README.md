@@ -87,7 +87,7 @@ python main.py
 ### 4. Project Cerebro (Infinite Neural Memory Vector Graph / Local RAG)
 * **Files**: `memory/cerebro_graph.py` & `actions/cerebro_memory.py`
 * **Trigger Phrases**: *"Ultron, recall my flight details"*, *"Remember that I prefer dark mode"*, *"Show connections for Project Ultron"*
-* Keeps facts and the links between them in an unencrypted SQLite file on this computer. With Gemini as the provider, search also goes by meaning (*"plane tickets"* is meant to find *"IndiGo 6E-204 to Mumbai"*, in any language): the text of each saved fact and each search is sent to Google's embedding model. With another provider, or offline, it searches by words only and sends nothing.
+* Keeps facts and the links between them in an unencrypted SQLite file on this computer. With Gemini as the provider, search also goes by meaning (*"plane tickets"* is meant to find *"IndiGo 6E-204 to Mumbai"*, in any language): the text of each saved fact and each search is sent to Google's embedding model. With another provider, or offline, it searches by words only and sends nothing. Each save is kept with its date and where the fact came from, as reported by the assistant.
 
 ### 5. Project Genesis (Full IoT Smart Room Dominion)
 * **File**: `actions/iot_overlord.py`

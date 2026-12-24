@@ -67,6 +67,18 @@ def _get_db() -> sqlite3.Connection:
                 vector BLOB
             )
         """)
+        # One row per save: what was given, by whom, and when. `nodes` holds the
+        # current values, so a value that was replaced can still be found here.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS node_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                node_id INTEGER,
+                source TEXT,
+                content TEXT,
+                saved_at REAL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_history_node ON node_history(node_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nodes_entity ON nodes(entity)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_edges_src ON edges(source_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_edges_tgt ON edges(target_id)")
@@ -156,16 +168,39 @@ def _merge(*rankings: list[tuple[int, float]]) -> list[int]:
     return sorted(points, key=lambda i: points[i], reverse=True)
 
 
+def _record(cur: sqlite3.Cursor, node_id: int, source: str, content: dict, now: float) -> None:
+    cur.execute("INSERT INTO node_history (node_id, source, content, saved_at) VALUES (?, ?, ?, ?)",
+                (node_id, (source or "").strip(), json.dumps(content, ensure_ascii=False), now))
+
+
+def _origins(cur: sqlite3.Cursor, node_id: int) -> list[dict]:
+    """The saves that the current values came from, oldest first, each with the
+    names of the values it supplied. A save whose values were all replaced since
+    is left out."""
+    cur.execute("SELECT id, source, content, saved_at FROM node_history WHERE node_id = ? ORDER BY id",
+                (node_id,))
+    saves = cur.fetchall()
+    supplied_by = {name: i for i, _source, content, _at in saves for name in json.loads(content)}
+    origins = []
+    for i, source, _content, saved_at in saves:
+        names = [name for name, supplier in supplied_by.items() if supplier == i]
+        if names:
+            origins.append({"source": source, "saved_at": saved_at, "names": names})
+    return origins
+
+
 def upsert_node(
     entity: str,
     node_type: str = "concept",
     label: str = "",
-    properties: dict | None = None
+    properties: dict | None = None,
+    source: str = ""
 ) -> int:
     """Creates a node, or updates the parts of an existing one that are given.
 
     New properties are merged into the saved ones, and a type or label left at its
-    default never replaces what is already there."""
+    default never replaces what is already there. `source` says where the facts came
+    from, and is kept with the date of each save."""
     clean_entity = (entity or "").strip().lower()
     if not clean_entity:
         raise ValueError("Entity identifier cannot be empty.")
@@ -187,7 +222,10 @@ def upsert_node(
                     VALUES (?, ?, ?, ?, ?, ?)
                 """, (clean_entity, clean_type, clean_label or entity.strip(),
                       json.dumps(properties or {}, ensure_ascii=False), now, now))
-                return cur.lastrowid
+                node_id = cur.lastrowid
+                _record(cur, node_id, source,
+                        {"label": clean_label or entity.strip(), **(properties or {})}, now)
+                return node_id
 
             node_id, old_type, old_label, old_props = row
             try:
@@ -196,8 +234,13 @@ def upsert_node(
                 merged = {}
             merged.update(properties or {})
             # Callers fill in the entity id when no label was given.
+            given = dict(properties or {})
             if not clean_label or clean_label.lower() == clean_entity:
                 clean_label = old_label
+            elif clean_label != old_label:
+                given = {"label": clean_label, **given}
+            if given:
+                _record(cur, node_id, source, given, now)
             cur.execute("""
                 UPDATE nodes SET node_type = ?, label = ?, properties = ?, updated_at = ?
                 WHERE id = ?
@@ -214,14 +257,18 @@ def link_entities(
     target_entity: str,
     relation: str = "related_to",
     weight: float = 1.0,
-    properties: dict | None = None
+    properties: dict | None = None,
+    source: str = ""
 ) -> str:
     """Forms a weighted, directed semantic edge between two entity nodes."""
-    s_id = upsert_node(source_entity)
-    t_id = upsert_node(target_entity)
+    s_id = upsert_node(source_entity, source=source)
+    t_id = upsert_node(target_entity, source=source)
 
     rel_clean = (relation or "related_to").strip().lower()
-    props_json = json.dumps(properties or {}, ensure_ascii=False)
+    props = dict(properties or {})
+    if source.strip():
+        props["source"] = source.strip()
+    props_json = json.dumps(props, ensure_ascii=False)
     now = time.time()
 
     conn = _get_db()
@@ -275,22 +322,24 @@ def semantic_query(query: str, top_k: int = 5, depth: int = 1) -> list[dict]:
             connections = []
             if depth >= 1:
                 cur.execute("""
-                    SELECT e.relation, e.weight, n.entity, n.label
+                    SELECT e.relation, e.weight, n.entity, n.label, e.properties
                     FROM edges e
                     JOIN nodes n ON e.target_id = n.id
                     WHERE e.source_id = ?
                 """, (nid,))
-                for rel, wt, t_ent, t_lbl in cur.fetchall():
-                    connections.append({"direction": "out", "relation": rel, "target": t_ent, "label": t_lbl, "weight": wt})
+                for rel, wt, t_ent, t_lbl, e_props in cur.fetchall():
+                    connections.append({"direction": "out", "relation": rel, "target": t_ent, "label": t_lbl, "weight": wt,
+                                        "origin": json.loads(e_props or "{}").get("source", "")})
 
                 cur.execute("""
-                    SELECT e.relation, e.weight, n.entity, n.label
+                    SELECT e.relation, e.weight, n.entity, n.label, e.properties
                     FROM edges e
                     JOIN nodes n ON e.source_id = n.id
                     WHERE e.target_id = ?
                 """, (nid,))
-                for rel, wt, s_ent, s_lbl in cur.fetchall():
-                    connections.append({"direction": "in", "relation": rel, "source": s_ent, "label": s_lbl, "weight": wt})
+                for rel, wt, s_ent, s_lbl, e_props in cur.fetchall():
+                    connections.append({"direction": "in", "relation": rel, "source": s_ent, "label": s_lbl, "weight": wt,
+                                        "origin": json.loads(e_props or "{}").get("source", "")})
 
             results.append({
                 "id": nid,
@@ -298,6 +347,7 @@ def semantic_query(query: str, top_k: int = 5, depth: int = 1) -> list[dict]:
                 "type": ntype,
                 "label": lbl,
                 "properties": props,
+                "origins": _origins(cur, nid),
                 "relevance_score": round(score, 3),
                 "connections": connections,
             })
