@@ -48,8 +48,8 @@ Create or edit `config/api_keys.json` with your free [Google Gemini API Key](htt
 ```json
 {
   "gemini_api_key": "YOUR_GEMINI_API_KEY",
-  "provider": "gemini",
-  "model": "models/gemini-2.0-flash-exp",
+  "ai_provider": "gemini",
+  "ai_model": "gemini-3.8-live",
   "ultron_voice_warp": true,
   "voice_warp_intensity": 0.55
 }
@@ -253,7 +253,8 @@ Ultron comes equipped with **51 auto-discovered native tools**, categorized belo
 ## 🔒 Privacy & Security
 
 - **100% Local Execution**: All memories, terminal actions, filesystem operations, and presets remain strictly on your local machine.
-- **Protected Actions**: Irreversible system commands (shutdown, reboot, network disconnect) require explicit on-screen confirmation.
+- **Protected Actions**: Shell commands, AI-written code and irreversible system commands (shutdown, reboot, network disconnect) are shown in full and wait for an on-screen confirmation.
+- **Phone Access**: The phone dashboard stays off until you press Remote Control. A Telegram bot pairs only with someone who sends the code shown on this computer.
 - **Credential Safety**: Private keys in `config/api_keys.json` and biometric embeddings are strictly git-ignored.
 
 ---

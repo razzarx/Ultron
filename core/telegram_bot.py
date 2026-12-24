@@ -1,7 +1,8 @@
 """
 core/telegram_bot.py — Telegram Remote Control Engine for Ultron AI.
 Enables full remote management of your workstation from your phone via Telegram:
-  - Secure authorization: pairs with the Boss's Chat ID and rejects unauthorized access.
+  - Secure authorization: pairs with one Chat ID, using a code shown only on this
+    computer, and rejects everyone else.
   - Live command execution: speak or text any natural language instruction from your phone.
   - Quick telemetric commands:
       /status    — Real-time CPU, RAM, GPU, temperature telemetry
@@ -22,6 +23,7 @@ import io
 import json
 import os
 import platform
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -40,6 +42,10 @@ class TelegramBot:
         self.token = (token or "").strip()
         self.chat_id = str(chat_id or "").strip()
         self.executor = executor
+        self.notify: Optional[Callable[[str], None]] = None   # the on-screen log
+        # The first message used to become the owner, so anyone who found the bot
+        # before you did could control the computer.
+        self._pair_code = secrets.token_hex(4)
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self._last_update_id = 0
@@ -65,7 +71,13 @@ class TelegramBot:
         self._running = True
         self._thread = threading.Thread(target=self._poll_loop, daemon=True, name="UltronTelegramBot")
         self._thread.start()
-        print(f"[Telegram] Bot daemon started (Auth Chat ID: {self.chat_id or 'Waiting for auto-pair'})")
+        if self.chat_id:
+            print(f"[Telegram] Bot daemon started (Auth Chat ID: {self.chat_id})")
+        else:
+            note = f"SYS: To pair your phone, send this code to your Telegram bot: {self._pair_code}"
+            print(note)
+            if self.notify:
+                self.notify(note)
         return True
 
     def stop(self):
@@ -168,7 +180,10 @@ class TelegramBot:
 
         # ── Pairing / Authentication Gate ────────────────────────────────────
         if not self.chat_id:
-            # First interaction auto-pairs with Boss
+            if not secrets.compare_digest(text.lower().encode(), self._pair_code.encode()):
+                self.send_message("Not paired. Send the pairing code shown on the computer.",
+                                  target_chat_id=sender_id)
+                return
             self.chat_id = sender_id
             save_telegram_config(self.token, self.chat_id, enabled=True)
             welcome_msg = (
@@ -323,7 +338,8 @@ def get_telegram_bot() -> Optional[TelegramBot]:
     return _GLOBAL_BOT
 
 
-def init_telegram_bot(executor: Optional[Callable[[str], str]] = None) -> Optional[TelegramBot]:
+def init_telegram_bot(executor: Optional[Callable[[str], str]] = None,
+                      notify: Optional[Callable[[str], None]] = None) -> Optional[TelegramBot]:
     """Initialize and optionally start the Telegram Bot based on stored config."""
     global _GLOBAL_BOT
     cfg = get_telegram_config()
@@ -338,6 +354,9 @@ def init_telegram_bot(executor: Optional[Callable[[str], str]] = None) -> Option
             _GLOBAL_BOT.update_credentials(token=token, chat_id=chat_id)
             if executor:
                 _GLOBAL_BOT.executor = executor
+
+        if notify:
+            _GLOBAL_BOT.notify = notify
 
         if token and enabled and not _GLOBAL_BOT.is_running:
             _GLOBAL_BOT.start()

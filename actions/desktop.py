@@ -81,8 +81,19 @@ def _build_sandbox() -> dict:
 
 
 def _execute_generated_code(code: str, player=None) -> str:
+    """Show generated code to the user and run it only once they confirm."""
     if not code or code.strip() == "UNSAFE":
         return "This action cannot be performed safely."
+    if code.startswith("ERROR:"):
+        return code
+    from core import confirm
+    return confirm.request(
+        key="desktop_control", title="Run this code on your desktop?", detail=code,
+        run=lambda: _run_generated_code(code),
+    )
+
+
+def _run_generated_code(code: str) -> str:
 
     # Kod temizleme
     if code.startswith("```"):

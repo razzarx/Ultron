@@ -236,6 +236,21 @@ def list_all_protocols() -> str:
     return "\n".join(lines)
 
 
+def _run_custom(clean: str, proto: dict) -> str:
+    apps = proto.get("apps", [])
+    for app in apps:
+        _launch_app_by_name(app)
+        time.sleep(0.5)
+    cmd = proto.get("command")
+    if cmd:
+        try:
+            subprocess.Popen(cmd, shell=True, **_WIN_HIDE)
+        except Exception as e:
+            return f"Protocol '{clean}' could not start its command: {e}"
+    msg = proto.get("response") or f"Custom Protocol '{clean}' executed successfully."
+    return f"{msg} (Launched: {', '.join(apps) if apps else 'configured tasks'})"
+
+
 def run_protocol(name: str, player=None) -> str:
     """Execute a built-in or custom protocol by name."""
     clean = (name or "").lower().strip().replace("protocol", "").strip()
@@ -251,18 +266,14 @@ def run_protocol(name: str, player=None) -> str:
     customs = _load_custom_protocols()
     if clean in customs:
         proto = customs[clean]
-        apps = proto.get("apps", [])
-        for app in apps:
-            _launch_app_by_name(app)
-            time.sleep(0.5)
         cmd = proto.get("command")
         if cmd:
-            try:
-                subprocess.Popen(cmd, shell=True, **_WIN_HIDE)
-            except Exception:
-                pass
-        msg = proto.get("response") or f"Custom Protocol '{clean}' executed successfully."
-        return f"{msg} (Launched: {', '.join(apps) if apps else 'configured tasks'})"
+            from core import confirm
+            return confirm.request(
+                key="macro_protocol", title=f"Run the command in protocol '{clean}'?",
+                detail=cmd, run=lambda: _run_custom(clean, proto),
+            )
+        return _run_custom(clean, proto)
 
     return f"Protocol '{clean}' not found in registry. Say 'list protocols' to view available protocols."
 

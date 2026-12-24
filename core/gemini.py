@@ -155,18 +155,16 @@ _LADDERS = {
 # live-translate and a robotics streaming model, none of which are assistants
 # at all.
 #
-# So there are two: the current one, and the native-audio model this assistant
-# used before it, which is known to work here. A mismatch in config is already
-# survivable — the connect loop drops the tuning and proactive-audio fields and
-# reconnects when the server rejects them.
+# So there is one: the model Google names as the replacement for every earlier
+# Live model. A mismatch in config is survivable — the connect loop drops the
+# tuning fields and reconnects when the server rejects them.
 LIVE_MODELS = (
-    "models/gemini-2.0-flash-exp",
-    "models/gemini-2.0-flash",
+    "models/gemini-3.8-live",
 )
 
 # The Live model to use for one-shot calls. main.py owns the real one; this is
 # only the fallback for when this module is imported without it (tests).
-_LIVE_FALLBACK = "models/gemini-2.0-flash-exp"
+_LIVE_FALLBACK = "models/gemini-3.8-live"
 
 # How many one-shot Live sessions may exist at once.
 #
