@@ -138,7 +138,7 @@ Ultron/
 │   ├── action_loader.py      # Dynamic action discovery & runtime hot-reloader
 │   ├── plugin_loader.py      # Drop-in plugin loader & UI configurator
 │   ├── llm_client.py         # Multi-provider LLM connector (Gemini, Ollama, OpenAI)
-│   └── prompt.txt            # MCU Ultron James Spader prime directive & bilingual protocols
+│   └── prompt.txt            # MCU Ultron James Spader prime directive, English only
 ├── actions/                  # 51 Auto-discovered native workstation actions
 │   ├── self_evolution.py     # Project Prometheus: Autonomous code synthesis & hot-reloader
 │   ├── chronos_predictive.py # Project Chronos: Predictive context & gaming overdrive

@@ -61,7 +61,7 @@ def get_vocal_status() -> str:
         f"* DSP Warp Intensity:   {intensity * 100:.1f}%",
         f"* Offline Engine:       Windows SAPI5 / Kokoro with Miniaudio DSP",
         f"* Online Engine:        Microsoft Edge Neural TTS / ElevenLabs",
-        f"* Bilingual Routing:    Automatic English / Hindi phonetic detection",
+        "* Language:             English only",
         "=" * 55,
     ]
     return "\n".join(lines)

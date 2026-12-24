@@ -68,7 +68,7 @@ def get_ai_model() -> str:
         "groq": "llama-3.3-70b-versatile",
         "openrouter": "meta-llama/llama-3.3-70b-instruct",
     }
-    return defaults.get(provider, "gemini-2.5-flash")
+    return defaults.get(provider, "gemini-3.8-flash")
 
 def get_provider_key(provider: str = "") -> str:
     """Retrieve the API key for the specified provider (or the active provider if empty)."""

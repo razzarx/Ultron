@@ -689,7 +689,7 @@ def call_unified(
         # as the ones from Telegram, need an ordinary one.
         if "live" in (m or "").lower():
             m = ""
-        models_to_try = [m] if m else ["gemini-3.5-flash", "gemini-2.5-flash"]
+        models_to_try = [m] if m else ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
         last_err = None
         for mod in models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={gemini_key}"

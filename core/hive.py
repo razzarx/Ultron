@@ -35,7 +35,7 @@ _MAX_FACTS = 3
 _MAX_NOTES = 4          # files from the user's Hive for one task
 _MAX_PARALLEL = 3
 _TIMEOUT_S = 60
-_MODEL = "gemini-3.5-flash"     # core/gemini.py tries its other models after it
+_MODEL = "gemini-3.8-flash"     # core/gemini.py tries its other models after it
 
 
 
@@ -70,7 +70,7 @@ _SHARED_RULES = (
     "You work inside the Ultron app and have only what is in this message: you cannot open files, "
     "use other tools, run code, send, buy or change anything. Never say that you did. If something "
     "should be done, list it as a proposed action for the user. "
-    "Write in the language of the user's request."
+    "Write in English, whatever language the request is in, except for a text the user wants in another language."
 )
 _FACTS_MARK = "FACTS:"
 
@@ -179,16 +179,13 @@ def _search(query: str) -> tuple[str, list[str]]:
     """(text, sources) from the web."""
     if _uses_gemini():
         from core import gemini
-        reply = gemini.call(query, tier=gemini.SEARCH, timeout_ms=30_000,
-                            config={"tools": [{"google_search": {}}]})
-        # The fallback inside call() answers without searching, and has no
-        # candidates. Only a reply that names its pages counts as research.
-        for candidate in getattr(reply, "candidates", None) or []:
-            grounding = getattr(candidate, "grounding_metadata", None)
-            pages = [c.web for c in getattr(grounding, "grounding_chunks", None) or []
-                     if getattr(c, "web", None) and c.web.uri]
-            if pages and reply.text:
-                return reply.text, [f"{p.title or 'page'} {p.uri}" for p in pages[:5]]
+        try:
+            text, pages = gemini.search(query)
+            # Only an answer that names its pages counts as research.
+            if pages:
+                return text, [f"{title} {uri}" for title, uri in pages[:5]]
+        except Exception as e:
+            print(f"[Hive] Google Search is unavailable, using DuckDuckGo: {e}")
     from actions.web_search import _ddg_search, _format_ddg
     results = _ddg_search(query)
     if not results:
