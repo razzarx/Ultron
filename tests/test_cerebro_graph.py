@@ -1,4 +1,5 @@
 """Run with: python -m unittest discover tests"""
+import json
 import sys
 import tempfile
 import unittest
@@ -73,6 +74,62 @@ class CerebroTest(unittest.TestCase):
     def test_subgraph_does_not_show_a_different_fact(self):
         self.assertIn("not found", cerebro_memory({"action": "subgraph", "entity": "flight"}))
         self.assertIn("12A", str(graph.semantic_query("flight:del_bom")[0]))
+
+
+class SourceTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for target, name, value in ((graph, "_DB_PATH", Path(folder.name) / "graph.db"),
+                                    (embeddings, "available", lambda: False)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def remember(self, source, **properties):
+        cerebro_memory({"action": "remember", "entity": "flight:x", "label": "Flight X",
+                        "properties": json.dumps(properties), "source": source})
+
+    def recall(self):
+        return cerebro_memory({"action": "query", "query": "flight x"})
+
+    def test_recall_says_who_supplied_each_value(self):
+        self.remember("the user", seat="12A", gate="3")
+        self.remember("https://airline.example", gate="4")
+        origins = graph.semantic_query("flight:x")[0]["origins"]
+        self.assertEqual([(o["source"], o["names"]) for o in origins],
+                         [("the user", ["label", "seat"]), ("https://airline.example", ["gate"])])
+        self.assertIn("https://airline.example", self.recall())
+
+    def test_replaced_values_stay_in_the_history(self):
+        self.remember("the user", gate="3")
+        self.remember("the user", gate="4")
+        conn = graph._get_db()
+        self.addCleanup(conn.close)
+        saved = [json.loads(c).get("gate") for (c,) in
+                 conn.execute("SELECT content FROM node_history ORDER BY id")]
+        self.assertEqual(saved, ["3", "4"])
+
+    def test_linking_does_not_claim_an_existing_fact(self):
+        self.remember("the user", seat="12A")
+        cerebro_memory({"action": "link", "entity": "flight:x", "target_entity": "city:y",
+                        "source": "my guess"})
+        origins = graph.semantic_query("flight:x")[0]["origins"]
+        self.assertEqual([o["source"] for o in origins], ["the user"])
+        self.assertIn("(@city:y) (source: my guess)", self.recall())
+
+    def test_facts_saved_before_sources_existed(self):
+        self.remember("the user", seat="12A")
+        conn = graph._get_db()
+        with conn:
+            conn.execute("DROP TABLE node_history")
+        conn.close()
+        self.assertIn("Source: not recorded", self.recall())
+
+    def test_all_details_are_shown(self):
+        self.remember("", a="1", b="2", c="3", d="4", e="fifth")
+        self.assertIn("e: fifth", self.recall())
+        self.assertIn("source not stated", self.recall())
 
 
 class MeaningTest(CerebroTest):
