@@ -31,7 +31,7 @@ class EngineTest(unittest.TestCase):
 
     def _engine(self, ask, tools=None):
         def factory(task, profile):
-            return tools or TaskTools(eng.store.workdir(task["id"]), profile.tools, log=quiet)
+            return tools or TaskTools(self.dir / "tasks" / task["id"], profile.tools, log=quiet)
         eng = TaskEngine(self.dir / "tasks", self.dir / "reports", [ROOT / "agents"], ask_fn=ask,
                          tools_factory=factory, tick=0.02, log=quiet, context_fn=lambda: {"assistant_name": "Ultron", "user_name": ""})
         self.addCleanup(eng.shutdown, 5)
