@@ -1486,11 +1486,10 @@ PROVIDER_INFO = {
         "name": "Google Gemini",
         "models": [
             "gemini-3.8-live",
-            "gemini-3.5-flash",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
             "gemini-3.5-flash-lite",
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-pro",
+            "gemini-3.1-flash-lite",
         ],
         # The live model: with Gemini it is the only one that can use the tools.
         "default_model": "gemini-3.8-live",

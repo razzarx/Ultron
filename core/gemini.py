@@ -40,8 +40,6 @@ THE LIVE MODEL DOES THIS WORK, AND IT LEADS THE LADDER
     indented Python inside markdown fences, and src/utils/helpers_v2.py
     character for character.
 
-    It cannot carry grounding metadata, so grounded web search stays on REST.
-
 THE LADDER, MEASURED
     Live, one throwaway session:
         connect                     0.24s
@@ -66,6 +64,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 import time
 import threading
@@ -81,7 +80,7 @@ _KEY_FILE = _BASE / "config" / "api_keys.json"
 # Ladders, tried left to right. Change a model HERE and the whole app follows.
 FAST = "fast"      # short classification, extraction, one-line decisions
 SMART = "smart"    # reasoning, generation, long documents, images
-SEARCH = "search"  # grounded search — REST only, see below
+SEARCH = "search"  # grounded search — through search(), see below
 
 # A rung that means "ask the Live model instead", through a short throwaway
 # session rather than the REST text API.
@@ -108,41 +107,27 @@ SEARCH = "search"  # grounded search — REST only, see below
 #     text of what it said, and it survived "Mum ❤ click here for contact info",
 #     indented Python inside markdown fences, and src/utils/helpers_v2.py
 #     character for character. That is what makes this usable at all.
-#
-#     What it cannot carry is grounding metadata, so grounded web search stays
-#     on REST — see SEARCH.
 LIVE = "live"
 
 # Every model this key can reach, in the order to try them. A rung that runs
 # out of quota is skipped for a while and the next one answers — which is the
 # whole point: one model a day means one daily limit, a ladder means the sum of
-# them. Names verified against the live model list rather than guessed.
-# Order is measured, not assumed. Timed against this key, same prompt:
-#     gemini-3.5-flash-lite      0.56s      gemini-2.5-flash        0.67s
-#     gemini-3.1-flash-lite      0.60s      gemini-2.5-flash-lite   0.74s
-#     gemini-flash-lite-latest   0.60s      gemini-3.5-flash        1.13s
-#     gemini-3-flash-preview     504, after 14.7s of waiting
-#     gemini-3.6-flash           504, after 12.0s
-#     gemini-flash-latest        503 UNAVAILABLE
-# The three that fail sit at the BOTTOM rather than being deleted: they are
-# real quota when they are healthy, and a rung that is down is set aside by the
-# cooldown after one attempt instead of being paid for on every call.
+# them.
+#
+# Names and limits checked against Google's documentation, November 2026:
+#   - The 2.5 models answer only keys that used them before. A new key gets a 404.
+#   - gemini-3.5-flash is retired and routed to 3.6; 3.8-flash and 3.5-flash-lite
+#     are what Google names for new projects.
 _LADDERS = {
     FAST: (LIVE,
-           "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
-           "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
-           "gemini-2.5-flash", "gemini-3.5-flash",
-           "gemini-3.6-flash", "gemini-3-flash-preview"),
+           "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+           "gemini-3.8-flash", "gemini-3.6-flash"),
     SMART: (LIVE,
-            "gemini-2.5-flash", "gemini-3.5-flash",
-            "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-flash-latest"),
-    # Grounded search needs response.candidates[...].grounding_metadata, which a
-    # Live turn does not produce. REST only, and it says so rather than silently
-    # returning an answer with no sources behind it.
-    SEARCH: ("gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite",
-             "gemini-flash-latest"),
+            "gemini-3.8-flash", "gemini-3.6-flash",
+            "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"),
+    # Used by search() below. On a free key Google Search works only with the
+    # Live model; the others need a paid one.
+    SEARCH: (LIVE, "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"),
 }
 
 # The conversation's own model, and ONE careful fallback behind it.
@@ -367,7 +352,9 @@ def _to_live_parts(contents) -> list:
     return parts
 
 
-async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> str:
+async def _live_turn(parts: list, system: str, key: str, timeout_s: float,
+                     tools: list | None = None, grounding: list | None = None) -> str:
+    """`grounding` is filled with what the session reports about its searches."""
     from google import genai
     from google.genai import types as gtypes
 
@@ -385,6 +372,8 @@ async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> st
         "output_audio_transcription": {},
         "system_instruction": _ONE_SHOT_SYSTEM + (f"\n\n{system}" if system else ""),
     }
+    if tools:
+        kwargs["tools"] = tools
 
     cm = cl.aio.live.connect(model=_live_model(),
                              config=gtypes.LiveConnectConfig(**kwargs))
@@ -399,6 +388,8 @@ async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> st
                 sc = getattr(resp, "server_content", None)
                 if sc and sc.output_transcription and sc.output_transcription.text:
                     chunks.append(sc.output_transcription.text)
+                if sc and sc.grounding_metadata and grounding is not None:
+                    grounding.append(sc.grounding_metadata)
 
         await asyncio.wait_for(drain(), timeout=timeout_s)
         # The transcription can trail the audio turn by a beat; a short second
@@ -416,7 +407,8 @@ async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> st
             pass
 
 
-def _live_call(contents, config, timeout_ms: int, key: str):
+def _live_call(contents, config, timeout_ms: int, key: str,
+               tools: list | None = None, grounding: list | None = None):
     """One throwaway Live session, run on its own loop in its own thread.
 
     A dedicated thread rather than asyncio.run() on the caller's: these are
@@ -447,7 +439,8 @@ def _live_call(contents, config, timeout_ms: int, key: str):
     def runner():
         try:
             box["text"] = asyncio.run(
-                _live_turn(parts, str(system), key, max(10.0, timeout_ms / 1000.0)))
+                _live_turn(parts, str(system), key, max(10.0, timeout_ms / 1000.0),
+                           tools, grounding))
         except BaseException as e:                     # noqa: BLE001
             box["error"] = e
 
@@ -461,6 +454,85 @@ def _live_call(contents, config, timeout_ms: int, key: str):
         raise box["error"]
     text = box.get("text")
     return _Reply(text) if text else None
+
+
+def _quota_detail(msg: str) -> str:
+    """Which limit was hit and when to retry, from Google's error text. A limit
+    of 0 means the key's plan does not include this at all."""
+    found = []
+    for label, pattern in (("quota", r"quotaId\W+([\w-]+)"), ("limit", r"limit:\s*(\d+)"),
+                           ("retry in", r"retryDelay\W+([\d.]+s)")):
+        match = re.search(pattern, msg)
+        if match:
+            found.append(f"{label} {match[1]}")
+    return f" ({', '.join(found)})" if found else ""
+
+
+def _set_aside(name: str, rung: str, msg: str) -> None:
+    """Print why a model failed, and rest it under `rung` if that will not pass soon."""
+    if is_quota_error(msg):
+        _cool(rung)
+        print(f"[Gemini] {name}: out of quota — skipping it for "
+              f"{_COOLDOWN_SECONDS // 60} minutes{_quota_detail(msg)}")
+    elif is_gone_error(msg):
+        _cool(rung, _GONE_SECONDS)
+        print(f"[Gemini] {name}: unavailable to this key — set aside: {msg[:140]}")
+    elif is_unavailable_error(msg):
+        _cool(rung, _UNAVAILABLE_SECONDS)
+        print(f"[Gemini] {name}: not answering — resting it for "
+              f"{_UNAVAILABLE_SECONDS // 60} minutes")
+    else:
+        print(f"[Gemini] {name}: {msg[:140]}")
+
+
+def _pages(grounding: list) -> tuple[bool, list[tuple[str, str]]]:
+    """(whether a search really ran, [(title, address)]) from grounding metadata."""
+    searched, pages = False, {}
+    for g in grounding:
+        searched = searched or bool(getattr(g, "web_search_queries", None))
+        for chunk in getattr(g, "grounding_chunks", None) or []:
+            web = getattr(chunk, "web", None)
+            if web and web.uri:
+                pages[web.uri] = web.title or "page"
+    return searched or bool(pages), [(title, uri) for uri, title in pages.items()]
+
+
+def search(query: str, timeout_ms: int = 30_000) -> tuple[str, list[tuple[str, str]]]:
+    """An answer from Google Search and the pages behind it. Raises when no model
+    could search, so the caller can use another search engine.
+
+    An answer without any sign of a search is refused: it would be the model's
+    memory presented as current fact."""
+    key = api_key()
+    if not key:
+        raise RuntimeError("no Gemini API key is configured")
+    tools = [{"google_search": {}}]
+    cl = None
+    reasons = []
+    for model in _LADDERS[SEARCH]:
+        # Rested apart from call(): search has its own quota, and a key that may
+        # not search with a model can still use it for text.
+        rung = f"search:{model}"
+        if _cooling(rung):
+            continue
+        try:
+            if model == LIVE:
+                grounding: list = []
+                reply = _live_call(f"Search the web with Google Search, then answer: {query}",
+                                   None, timeout_ms, key, tools, grounding)
+            else:
+                cl = cl or client(timeout_ms=timeout_ms, key=key)
+                reply = cl.models.generate_content(model=model, contents=query, config={"tools": tools})
+                grounding = [c.grounding_metadata for c in reply.candidates or [] if c.grounding_metadata]
+            text = (getattr(reply, "text", None) or "").strip()
+            searched, pages = _pages(grounding)
+            if text and searched:
+                return text, pages
+            raise RuntimeError("it answered without searching" if text else "the answer was empty")
+        except Exception as e:
+            reasons.append(f"{model}: {str(e)[:80]}")
+            _set_aside(f"{model} (search)", rung, str(e))
+    raise RuntimeError("; ".join(reasons) or "every model that can search is resting")
 
 
 def call(contents, tier: str = FAST, config=None,
@@ -513,19 +585,7 @@ def call(contents, tier: str = FAST, config=None,
             return cl.models.generate_content(**kwargs)
         except Exception as e:
             msg = str(e)
-            if is_quota_error(msg):
-                _cool(model)
-                print(f"[Gemini] {model}: out of quota — skipping it for "
-                      f"{_COOLDOWN_SECONDS // 60} minutes")
-            elif is_gone_error(msg):
-                _cool(model, _GONE_SECONDS)
-                print(f"[Gemini] {model}: unavailable to this key — set aside")
-            elif is_unavailable_error(msg):
-                _cool(model, _UNAVAILABLE_SECONDS)
-                print(f"[Gemini] {model}: not answering — resting it for "
-                      f"{_UNAVAILABLE_SECONDS // 60} minutes")
-            else:
-                print(f"[Gemini] {model}: {type(e).__name__}: {msg[:140]}")
+            _set_aside(model, model, msg)
 
     # If all Gemini models failed, attempt fallback provider if configured
     try:

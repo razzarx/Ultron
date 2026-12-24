@@ -1,48 +1,7 @@
 #web_search.py
-import json
-import sys
 import threading
-import time
-from pathlib import Path
-
-# ── Gemini grounding quota circuit breaker ────────────────────────────────────
-# The google_search grounding tool has its own small quota, separate from plain
-# generation.  Once it is spent every call returns 429 — so retrying it at the
-# top of every search only adds a dead round-trip before the DDG fallback runs.
-# After a quota error, skip Gemini entirely for a cooldown period.
-_QUOTA_COOLDOWN_SEC  = 900          # 15 minutes
-_quota_blocked_until = 0.0
-_quota_lock          = threading.Lock()
-
-
-def _gemini_available() -> bool:
-    with _quota_lock:
-        return time.monotonic() >= _quota_blocked_until
-
-
-def _note_gemini_error(exc: Exception) -> None:
-    """Trip the breaker when the error is a quota / rate-limit rejection."""
-    global _quota_blocked_until
-    msg = str(exc)
-    if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
-        with _quota_lock:
-            already = time.monotonic() < _quota_blocked_until
-            _quota_blocked_until = time.monotonic() + _QUOTA_COOLDOWN_SEC
-        if not already:
-            print(
-                "[WebSearch] Gemini grounding quota exhausted — skipping it for "
-                f"{_QUOTA_COOLDOWN_SEC // 60} min and serving results from DDG."
-            )
-
-
-class _QuotaCooldown(RuntimeError):
-    """Raised instead of calling Gemini while the quota breaker is open."""
-
 
 def _log_gemini_failure(context: str, exc: Exception) -> None:
-    """Log a Gemini failure — silently when it is just the expected cooldown."""
-    if isinstance(exc, _QuotaCooldown):
-        return          # announced once when the breaker tripped; not a warning
     print(f"[WebSearch] \u26a0\ufe0f {context} failed ({exc}) — using DDG instead")
 
 
@@ -63,47 +22,11 @@ def _run_bounded(fn, timeout: float, label: str = "task"):
         print(f"[WebSearch] {label} exceeded {timeout:.0f}s — moving on")
     return box[0]
 
-def _get_base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
-
-
-BASE_DIR        = _get_base_dir()
-API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-
-
-def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
-
-
 def _gemini_search(query: str) -> str:
-    if not _gemini_available():
-        raise _QuotaCooldown("Gemini grounding is in quota cooldown")
-
     from core import gemini
-
-    # Grounded search reads a live page, so it gets a longer deadline than the
-    # default — but it still HAS one, and it still walks the fallback ladder.
-    try:
-        response = gemini.call(query, tier=gemini.SEARCH,
-                               config={"tools": [{"google_search": {}}]},
-                               timeout_ms=30_000)
-        if response is None:
-            raise RuntimeError("every Gemini model on the ladder failed")
-    except Exception as e:
-        _note_gemini_error(e)
-        raise
-
-    text = ""
-    for part in response.candidates[0].content.parts:
-        if hasattr(part, "text") and part.text:
-            text += part.text
-
-    text = text.strip()
-    if not text:
-        raise ValueError("Gemini returned an empty response.")
+    text, pages = gemini.search(query)
+    if pages:
+        text += "\n\nSources:\n" + "\n".join(f"- {title}: {uri}" for title, uri in pages[:5])
     return text
 
 
@@ -199,45 +122,6 @@ def _format_news(query: str, results: list[dict]) -> str:
 
 # ── Briefing helper ────────────────────────────────────────────────────────────
 
-def _gemini_headlines(n: int = 5) -> tuple[list[str], str]:
-    """
-    Fetches current headlines via Gemini grounded search.
-    Optimised for speed: minimal prompt + strict token cap.
-    Returns (headline_list, raw_text_for_display).
-    """
-    import re
-    from core import gemini
-
-    response = gemini.call(
-        f"Current world news: {n} headlines. Numbered list, titles only.",
-        tier=gemini.SEARCH,
-        config={"tools": [{"google_search": {}}]},
-        timeout_ms=30_000,
-    )
-    if response is None:
-        return [], ""
-
-    raw = ""
-    for part in response.candidates[0].content.parts:
-        if hasattr(part, "text") and part.text:
-            raw += part.text
-
-    headlines = []
-    for line in raw.strip().split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        # Only accept lines that begin with a number — skips preamble/closing sentences
-        if not re.match(r'^[\d]+[.\)\-]', line):
-            continue
-        clean = re.sub(r'^[\d]+[.\)\-]\s*', '', line)
-        clean = re.sub(r'^\*+\s*',          '', clean).strip()
-        if clean and len(clean) > 10:
-            headlines.append(clean)
-
-    return headlines[:n], raw.strip()
-
-
 # ── Modes ──────────────────────────────────────────────────────────────────────
 
 def _search(query: str) -> str:
@@ -276,7 +160,7 @@ def _news(query: str) -> str:
         return text
 
     text = _run_bounded(
-        lambda: _gemini_search(gemini_query), timeout=6.0, label="Gemini news"
+        lambda: _gemini_search(gemini_query), timeout=20.0, label="Gemini news"
     )
     if text and len(text) > 60:
         return text

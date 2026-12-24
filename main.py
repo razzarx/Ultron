@@ -1512,7 +1512,7 @@ class JarvisLive:
 
     async def _run_unified_mode(self, provider: str, model: str):
         """Unified mode runner for all third-party AI providers & standard REST models."""
-        chosen_model = model or ("gemini-2.5-flash" if provider == "gemini" else "default")
+        chosen_model = model or ("gemini-3.8-flash" if provider == "gemini" else "default")
         print(f"[Ultron] Running with AI provider: {provider.upper()} ({chosen_model})...")
         self.session = None
         self.out_queue = asyncio.Queue(maxsize=200)
@@ -3085,7 +3085,7 @@ class JarvisLive:
                 )
 
                 if not is_live_gemini:
-                    chosen_model = model or ("gemini-2.5-flash" if provider == "gemini" else "default")
+                    chosen_model = model or ("gemini-3.8-flash" if provider == "gemini" else "default")
                     try:
                         await self._run_unified_mode(provider, chosen_model)
                     except _ReconnectSignal:
@@ -3218,7 +3218,7 @@ class JarvisLive:
                     print("[Ultron] Gemini Live connection unavailable — falling back to Unified mode.")
                     self.ui.write_log("SYS: Gemini Live timed out — running in Unified AI mode.")
                     try:
-                        chosen_model = model or "gemini-2.5-flash"
+                        chosen_model = model or "gemini-3.8-flash"
                         await self._run_unified_mode(provider, chosen_model)
                     except _ReconnectSignal:
                         print("[Ultron] Reconnecting on configuration change...")
