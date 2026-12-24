@@ -98,9 +98,9 @@ class HiveRepoTest(unittest.TestCase):
         for text in ("ghp_" + "a1" * 18, "AIza" + "b2" * 18, "https://me:letmein@example.com",
                      'api_key = "abc123def"', "| Password | abc123 |", "парола: тайна123",
                      "**Password:** abc123"):
-            self.assertTrue(repo._SECRET_TEXT.search(text), text)
+            self.assertTrue(repo.SECRET_TEXT.search(text), text)
         for text in ("token = make_token()", "API key: ask the admin", "tokens: 2000", "password policy 2024"):
-            self.assertFalse(repo._SECRET_TEXT.search(text), text)
+            self.assertFalse(repo.SECRET_TEXT.search(text), text)
 
     def test_folders_the_user_keeps_private(self):
         self.assertNotIn("journal", self.ask("list"))

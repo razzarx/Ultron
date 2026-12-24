@@ -2660,7 +2660,8 @@ class MemoryOverlay(_HudOverlay):
 
 
 class NotionOverlay(_HudOverlay):
-    """Connect the saved facts to a Notion page. The sync is in memory/notion_sync.py."""
+    """Connect Notion: reading its pages (core/notion_pages.py) and, on one page, a copy of
+    the saved facts (memory/notion_sync.py)."""
 
     _OW = 480
     _finished = pyqtSignal(bool, str)
@@ -2684,21 +2685,21 @@ class NotionOverlay(_HudOverlay):
         lay.setContentsMargins(20, 16, 20, 16)
         lay.setSpacing(8)
 
-        hdr = QLabel("🗂  MEMORY IN NOTION")
+        hdr = QLabel("🗂  NOTION")
         hdr.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         lay.addWidget(hdr)
 
         link = f"color: {C.PRI};"
         desc = QLabel(
-            "See and edit the facts Ultron remembers in a Notion table. Changes travel both "
-            "ways every two minutes, and deleting a row makes Ultron forget the fact. "
-            "Copied text and commands are never sent.<br><br>"
-            f"1. Create a connection with an API token at <a style='{link}' "
-            "href='https://app.notion.com/developers/connections'>app.notion.com/developers/connections</a>"
-            " and let it read, update and insert content.<br>"
-            "2. Make an empty Notion page. On it, open ••• &gt; Connections and add the connection.<br>"
-            "3. Paste the token and the link of that page here."
+            "Ultron can find and read every Notion page the token can open. What it reads is "
+            "sent to your AI provider. It changes nothing there except its own memory table.<br><br>"
+            f"1. Create a personal access token for the Notion API at <a style='{link}' "
+            "href='https://www.notion.so/developers/tokens'>notion.so/developers/tokens</a> "
+            "and paste it here. It opens everything you can open yourself.<br>"
+            "2. To also see and edit the facts Ultron remembers, make an empty Notion page and "
+            "paste its link. Changes travel both ways every two minutes, and deleting a row makes "
+            "Ultron forget the fact. Copied text and commands are never sent."
         )
         desc.setOpenExternalLinks(True)
         desc.setWordWrap(True)
@@ -2732,9 +2733,11 @@ class NotionOverlay(_HudOverlay):
             lay.addWidget(box)
             return box
 
-        self._token_in = _field("CONNECTION TOKEN (stays on this computer):", cfg["token"], "ntn_…")
+        self._token_in = _field("NOTION TOKEN (kept on this computer):", cfg["token"], "ntn_…")
         self._token_in.setEchoMode(QLineEdit.EchoMode.Password)
-        self._page_in = _field("LINK OF THE NOTION PAGE:", cfg["page_id"], "https://www.notion.so/…")
+        self._page_in = _field("PAGE FOR THE MEMORY TABLE (optional):", cfg["page_id"], "https://www.notion.so/…")
+        self._hidden_in = _field("PAGES ULTRON MAY NOT READ, WITH ALL INSIDE THEM (links, separated by commas):",
+                                 cfg["hidden"], "optional")
         lay.addSpacing(6)
 
         def _button(text: str, colour: str, border: str, on_click) -> QPushButton:
@@ -2770,12 +2773,16 @@ class NotionOverlay(_HudOverlay):
     def _refresh(self):
         import html
         from memory import notion_sync
+        from memory.config_manager import get_notion_config
         on, state = notion_sync.connected(), notion_sync.status()
+        reads = bool(get_notion_config()["token"])
         self._connect_btn.setEnabled(True)
         self._sync_btn.setEnabled(on)
-        self._stop_btn.setEnabled(on)
-        if not on:
+        self._stop_btn.setEnabled(reads)
+        if not reads:
             self._say("○ NOT CONNECTED", C.TEXT_DIM)
+        elif not on:
+            self._say("● CONNECTED for reading. No page for the memory table.", C.GREEN)
         elif state["ok"] is False:
             self._say(f"⚠ {html.escape(state['text'])}", C.ACC)
         elif state["ok"]:
@@ -2806,8 +2813,8 @@ class NotionOverlay(_HudOverlay):
 
     def _connect(self):
         from memory import notion_sync
-        token, page = self._token_in.text(), self._page_in.text()
-        self._run("Connecting…", lambda: notion_sync.connect(token, page))
+        token, page, hidden = self._token_in.text(), self._page_in.text(), self._hidden_in.text()
+        self._run("Connecting…", lambda: notion_sync.connect(token, page, hidden))
 
     def _sync(self):
         from memory import notion_sync
