@@ -30,7 +30,7 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "TEST VERSION"
+APP_VERSION  = "ULTRON"
 
 _DEFAULT_W, _DEFAULT_H = 1240, 800
 _MIN_W,     _MIN_H     = 820, 580

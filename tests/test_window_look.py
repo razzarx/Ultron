@@ -30,10 +30,6 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.win.hud.hud_style, "face")
         self.assertEqual(type(self.win.hud._avatar).__name__, "UltronAvatar")
 
-    def test_it_says_it_is_the_test_version(self):
-        from gui.theme import APP_VERSION
-        self.assertEqual(APP_VERSION, "TEST VERSION")
-
     def test_every_drawer_button_is_still_there(self):
         for name in ("_drawer_btn", "_ctrl_btn", "_mute_btn", "_autostart_btn", "_brief_btn"):
             self.assertTrue(hasattr(self.win, name), name)

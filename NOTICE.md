@@ -2,11 +2,11 @@
 
 ## Mark 58 by FatihMakes
 
-Parts of this test version come from [Mark 58 (Mark-LVIII)](https://github.com/FatihMakes/Mark-LVIII),
+Parts of Ultron come from [Mark 58 (Mark-LVIII)](https://github.com/FatihMakes/Mark-LVIII),
 Copyright (c) 2026 FatihMakes, licensed under
 [Creative Commons Attribution-NonCommercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/)
 (CC BY-NC 4.0). **They may not be used commercially**, and this credit must stay with them.
-FatihMakes has not endorsed this version.
+FatihMakes has not endorsed it.
 
 | Part | Files |
 | :--- | :--- |

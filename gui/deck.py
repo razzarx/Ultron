@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 from gui.filedrop import FileDropZone
 from gui.look import LOOK, AppearanceOverlay, Dock, DockButton, HudRoot, connector
 from gui.style import btn_css, px_font, scroll_css
-from gui.theme import APP_VERSION, C, DEFAULT_UI_COLOR, _OS, _read_full_config
+from gui.theme import C, DEFAULT_UI_COLOR, _OS, _read_full_config
 from gui.widgets import (
     CommandFrame, DataRow, FrameDecor, HeaderBar, HoloPanel, IconButton, LogWidget, PanelText,
     RingGauge, RoutineRow, Sparkline, StateChip, TaskRow,
@@ -42,7 +42,7 @@ class DeckLayout:
         self._title_lbl.setFont(px_font(19, QFont.Weight.Light, spacing=3.5))
         self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         name_col.addWidget(self._title_lbl)
-        self._sub_lbl = QLabel(f"{APP_VERSION}  ·  AUTONOMOUS AI SYSTEM")
+        self._sub_lbl = QLabel("AUTONOMOUS AI SYSTEM")
         self._sub_lbl.setFont(px_font(9, QFont.Weight.DemiBold, spacing=2.2))
         self._sub_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
         name_col.addWidget(self._sub_lbl)

@@ -34,9 +34,9 @@
 
 ---
 
-## 🧪 Test Version: Upgrades from Mark 58
+## 🧩 Upgrades from Mark 58
 
-Ultron's face, voice, memory and safety confirmations are the same. New here:
+Ultron's face, voice, memory and safety confirmations stayed the same. New:
 
 - **Background tasks**: "Research electric cars for ten minutes" runs while you keep talking, and carries on after a restart. Tasks can read the web and the files you give them; they cannot run code or control the computer.
 - **Checked research reports**: every quote is compared with the page it came from, and the report in `reports/` says how many matched.
