@@ -9,14 +9,15 @@ One request goes through three steps:
   3. The coordinator merges their work into one answer. Who contributed what is
      listed by this file from what really ran, not by the model.
 
-A specialist can use the memory and, if its role allows, get a web search, and
-nothing else. None can run commands, touch files or press keys: they read pages
+A specialist can use the memory, matching passages from the user's Hive repository
+(core/hive_repo.py) and, if its role allows, a web search, and nothing else. None can run commands, touch files or press keys: they read pages
 written by strangers. What needs doing comes back as a proposal for the user.
 
 The specialists are the agents in the user's own Hive folder (.claude/agents/*.md
 there), read fresh for every request, so a change to them counts at once. That
 folder is private and this project is not, so nothing from it is copied here.
-Without the folder, four built-in ones are used.
+Without a local folder they come from the repository on GitHub, if that is
+connected, and otherwise four built-in ones are used.
 """
 from __future__ import annotations
 
@@ -27,8 +28,11 @@ from pathlib import Path
 import re
 from typing import Callable
 
+from core import hive_repo
+
 MAX_TASKS = 4
 _MAX_FACTS = 3
+_MAX_NOTES = 4          # files from the user's Hive for one task
 _MAX_PARALLEL = 3
 _TIMEOUT_S = 60
 _MODEL = "gemini-3.5-flash"     # core/gemini.py tries its other models after it
@@ -80,6 +84,7 @@ class Task:
     agent: str
     work: str
     search: str = ""                                 # what to look up on the web first
+    notes: str = ""                                  # what to look up in the user's Hive first
     after: list[int] = field(default_factory=list)   # tasks whose results it needs
     result: str = ""
     error: str = ""
@@ -114,20 +119,35 @@ def hive_folder() -> Path | None:
     return next((p for p in places if (p / ".claude" / "agents").is_dir()), None)
 
 
-def load_specialists() -> dict[str, Specialist]:
-    folder = hive_folder()
-    found: dict[str, Specialist] = {}
-    for path in sorted((folder / ".claude" / "agents").glob("*.md")) if folder else []:
+def _agent_files() -> list[tuple[str, str]]:
+    """(name, text) of each agent file, from the local folder or else from GitHub."""
+    folder, files = hive_folder(), []
+    if folder:
+        for path in sorted((folder / ".claude" / "agents").glob("*.md")):
+            try:
+                files.append((path.stem, path.read_text(encoding="utf-8")))
+            except (OSError, UnicodeError) as e:
+                print(f"[Hive] could not read {path.name}: {e}")
+    elif hive_repo.is_connected():
         try:
-            head = re.match(r"---\s*\n(.*?)\n---\s*\n(.*)", path.read_text(encoding="utf-8"), re.DOTALL)
-        except (OSError, UnicodeError) as e:
-            print(f"[Hive] could not read {path.name}: {e}")
-            continue
+            hive_repo.refresh()
+            for entry in hive_repo.entries():
+                if re.fullmatch(r"\.claude/agents/[^/]+\.md", entry.path):
+                    files.append((Path(entry.path).stem, hive_repo.read(entry)))
+        except hive_repo.HiveError as e:
+            print(f"[Hive] could not read the agents from GitHub: {e}")
+    return files
+
+
+def load_specialists() -> dict[str, Specialist]:
+    found: dict[str, Specialist] = {}
+    for stem, text in _agent_files():
+        head = re.match(r"---\s*\n(.*?)\n---\s*\n(.*)", text, re.DOTALL)
         if not head:
-            print(f"[Hive] {path.name} has no description block, skipped")
+            print(f"[Hive] {stem}.md has no description block, skipped")
             continue
         about = dict(re.findall(r"^(\w+):\s*(.+?)\s*$", head[1], re.MULTILINE))
-        name = (about.get("name") or path.stem).lower()
+        name = (about.get("name") or stem).lower()
         if name not in _NOT_USABLE and head[2].strip():
             found[name] = Specialist(about.get("description", ""), head[2].strip(),
                                      "WebSearch" in about.get("tools", ""))
@@ -187,6 +207,15 @@ def _recall(query: str) -> str:
     return "\n".join(lines) or "nothing saved yet"
 
 
+def _notes(query: str) -> tuple[str, list[str]]:
+    """(matching lines, files) from the user's Hive repository. Only a few lines of
+    a few files: this text goes to the AI provider."""
+    hive_repo.refresh()
+    hits = [h for h in hive_repo.search(query, limit=_MAX_NOTES) if h.lines]
+    text = "\n\n".join(h.path + "\n" + "\n".join(line for _, line in h.lines) for h in hits)
+    return text or "nothing matches", [f"Hive: {h.path}" for h in hits]
+
+
 def _save_facts(task: Task, facts: list) -> int:
     """Save under the hive's own names, so an agent can add to the shared memory
     but never replace something the user said."""
@@ -219,14 +248,18 @@ def _json_list(text: str) -> list:
 def _plan(request: str, team: dict[str, Specialist]) -> list[Task]:
     roles = "\n".join(f"- {name}{' (can search)' if s.searches else ''}: {s.summary}"
                       for name, s in team.items())
+    # Asked for as English words, because Hive is written in English and the request may not be.
+    notes = ("If a task depends on the user's own plans, projects, preferences or notes, put two to five English "
+             "keywords in `notes` to look them up, otherwise leave it empty. ") if hive_repo.is_connected() else ""
     reply = _think(
         f"You coordinate a team of specialists:\n{roles}\n\n"
         f"Split the user's request into 1 to {MAX_TASKS} tasks, using the fewest specialists that cover it. "
         "Each task must make sense on its own to someone who has not seen the request. "
         "If a task needs current facts and its specialist can search, put one web search in `search`, "
         "without personal details, otherwise leave it empty. "
+        f"{notes}"
         "`after` lists the numbers of earlier tasks, counted from 0, whose results the task needs. "
-        'Reply only with JSON: [{"agent": "researcher", "work": "...", "search": "...", "after": []}]. ' + _SHARED_RULES,
+        'Reply only with JSON: [{"agent": "researcher", "work": "...", "search": "...", "notes": "", "after": []}]. ' + _SHARED_RULES,
         f"The request:\n{request}\n\nShared memory, parts may be unrelated:\n<data>\n{_recall(request)}\n</data>",
     )
     tasks: list[Task] = []
@@ -244,7 +277,7 @@ def _plan(request: str, team: dict[str, Specialist]) -> list[Task]:
         needs = [renumbered[n] for n in after if isinstance(n, int) and n in renumbered]
         renumbered[number] = len(tasks)
         search = str(item.get("search") or "").strip() if team[agent].searches else ""
-        tasks.append(Task(agent, work, search, needs))
+        tasks.append(Task(agent, work, search, str(item.get("notes") or "").strip() if notes else "", needs))
     if not tasks:
         raise RuntimeError("the coordinator did not return a usable plan")
     return tasks
@@ -262,6 +295,13 @@ def _work(task: Task, request: str, tasks: list[Task], team: dict[str, Specialis
         if task.search:
             found, task.sources = _search(task.search)
             parts.append(f"Search results:\n<data>\n{found}\n</data>")
+        if task.notes:
+            try:
+                found, files = _notes(task.notes)
+            except hive_repo.HiveError as e:
+                found, files = f"The notes could not be read: {e}", []
+            task.sources = task.sources + files
+            parts.append(f"From the user's own notes, parts may be unrelated:\n<data>\n{found}\n</data>")
         reply = _think(
             f"{team[task.agent].role}\n\nThe rules here, which come before anything above: {_SHARED_RULES} Do only your task, in under 400 words "
             f"(code may be longer). Then add a last line starting with {_FACTS_MARK} and a JSON list of "

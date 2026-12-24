@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from actions import drone_swarm, hive as tool
-from core import hive
+from core import hive, hive_repo
 from core.action_loader import _call_handler
 from memory import cerebro_graph as graph
 from memory import embeddings
@@ -32,6 +32,7 @@ class HiveTest(unittest.TestCase):
                 (graph, "_DB_PATH", Path(folder.name) / "graph.db"),
                 (embeddings, "available", lambda: False),
                 (hive, "_think", self.think),
+                (hive_repo, "_settings", dict),     # not connected, whatever this computer has
                 (hive, "_search", lambda q: ("Price is 900", ["https://shop.example"])),
                 (tool, "_REPORTS_DIR", Path(folder.name))):
             self.swap(target, name, value)
@@ -65,6 +66,34 @@ class HiveTest(unittest.TestCase):
         graph.upsert_node("laptop", "device", "Laptop", {"budget": "500"}, source="the user")
         hive.run("buy a laptop")
         self.assertEqual(graph.semantic_query("laptop")[0]["properties"], {"budget": "500"})
+
+    def connect(self, files):
+        self.swap(hive_repo, "_settings", lambda: {"repository": "someone/notes"})
+        self.swap(hive_repo, "refresh", lambda force=False: "")
+        self.swap(hive_repo, "entries", lambda: [hive_repo.Entry(p, p, 1) for p in files])
+        self.swap(hive_repo, "read", lambda entry: files[entry.path])
+
+    def test_an_agent_gets_the_matching_lines_of_the_users_notes_and_no_more(self):
+        self.connect({"tech.md": "Laptop budget is 700\nUnrelated line", "other.md": "Something else"})
+        self.plan[1]["notes"] = "laptop budget"
+        report = hive.run("buy a laptop").report()
+        self.assertIn("Laptop budget is 700", self.prompts["planner"])
+        self.assertNotIn("Unrelated line", self.prompts["planner"])
+        self.assertNotIn("Laptop budget", self.prompts["researcher"])
+        self.assertIn("source: Hive: tech.md", report)
+
+    def test_notes_are_not_looked_up_when_hive_is_not_connected(self):
+        self.plan[1]["notes"] = "laptop budget"
+        with mock.patch.object(hive, "_notes") as notes:
+            hive.run("buy a laptop")
+        notes.assert_not_called()
+
+    def test_unreadable_notes_do_not_stop_the_work(self):
+        self.connect({})
+        self.plan[1]["notes"] = "laptop budget"
+        with mock.patch.object(hive_repo, "refresh", side_effect=hive_repo.HiveError("offline")):
+            self.assertIn("Buy it", hive.run("buy a laptop").report())
+        self.assertIn("could not be read: offline", self.prompts["planner"])
 
     def test_one_failure_is_reported_and_the_rest_goes_on(self):
         self.broken = {"researcher"}
@@ -149,6 +178,13 @@ class SpecialistsTest(unittest.TestCase):
 
     def test_built_in_ones_without_the_folder(self):
         self.assertIs(self.load("/nowhere"), hive._BUILT_IN)
+
+    def test_from_github_without_the_folder(self):
+        entry = hive_repo.Entry(".claude/agents/scout.md", "x", 1)
+        with mock.patch.multiple(hive_repo, is_connected=lambda: True, refresh=lambda: "",
+                                 entries=lambda: [entry, hive_repo.Entry("notes.md", "y", 1)],
+                                 read=lambda e: "---\nname: scout\n---\nYou scout.\n"):
+            self.assertEqual(list(self.load("/nowhere")), ["scout"])
 
 
 class DroneTest(unittest.TestCase):

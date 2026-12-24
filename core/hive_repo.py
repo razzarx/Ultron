@@ -93,6 +93,12 @@ def _repo_name() -> str:
     return match[1]
 
 
+def is_connected() -> bool:
+    """Whether the user has entered a repository and left the plugin switched on."""
+    from memory.config_manager import get_plugin_enabled
+    return bool(str(_settings().get("repository") or "").strip()) and get_plugin_enabled(NAMESPACE)
+
+
 def _hidden_folders() -> list[str]:
     given = str(_settings().get("hidden") or "")
     return [p.strip().strip("/").lower() for p in given.split(",") if p.strip().strip("/")]
