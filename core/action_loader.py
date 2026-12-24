@@ -139,14 +139,21 @@ class ActionRegistry:
 def _call_handler(fn: Callable, parameters: dict, ctx: dict) -> str:
     """Invoke the handler passing only the context kwargs it actually declares
     (or all of them if it has **kwargs), so each action's existing signature
-    works unchanged."""
+    works unchanged.
+
+    A handler without a `parameters` argument takes the tool's own parameters by
+    name instead, so they are spread out for it."""
     sig = inspect.signature(fn)
     has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
     kwargs = {}
     for key in _CTX_KEYS:
         if has_var_kw or key in sig.parameters:
             kwargs[key] = ctx.get(key)
-    return fn(parameters=parameters, **kwargs)
+    if "parameters" in sig.parameters:
+        return fn(parameters=parameters, **kwargs)
+    given = {k: v for k, v in (parameters or {}).items()
+             if k not in _CTX_KEYS and (has_var_kw or k in sig.parameters)}
+    return fn(**given, **kwargs)
 
 
 def _validate(module, filename: str) -> ActionRecord:
