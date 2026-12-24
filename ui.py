@@ -2973,9 +2973,11 @@ class MemoryOverlay(_HudOverlay):
 
         rows = all_entries_for_ui()
 
-        cap = QLabel(f"{len(rows)} stored facts — newest first. "
-                     f"Nothing here is sent anywhere; it lives in "
-                     f"memory/long_term.json on this machine.")
+        from memory import notion_sync
+        cap = QLabel(f"{len(rows)} stored facts — newest first. They live in "
+                     f"memory/long_term.json on this machine. Parts are sent to "
+                     f"your AI provider when you talk"
+                     + (", and all of them to your Notion." if notion_sync.connected() else "."))
         cap.setWordWrap(True)
         cap.setFont(QFont("Courier New", 7))
         cap.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
@@ -3061,6 +3063,166 @@ class MemoryOverlay(_HudOverlay):
         # Qt is entitled to touch the sender after a slot returns; tearing it
         # down mid-emission is how a widget ends up half-alive on screen.
         QTimer.singleShot(0, self._rebuild)
+
+
+class NotionOverlay(_HudOverlay):
+    """Connect the saved facts to a Notion page. The sync is in memory/notion_sync.py."""
+
+    _OW = 480
+    _finished = pyqtSignal(bool, str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from memory.config_manager import get_notion_config
+        self._finished.connect(self._show_result)
+
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            NotionOverlay {{
+                background: rgba(0, 6, 10, 245);
+                border: 1px solid {C.BORDER_B};
+                border-radius: 6px;
+            }}
+        """)
+        self.setFixedWidth(self._OW)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 16, 20, 16)
+        lay.setSpacing(8)
+
+        hdr = QLabel("🗂  MEMORY IN NOTION")
+        hdr.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
+        hdr.setStyleSheet(f"color: {C.PRI}; background: transparent;")
+        lay.addWidget(hdr)
+
+        link = f"color: {C.PRI};"
+        desc = QLabel(
+            "See and edit the facts Ultron remembers in a Notion table. Changes travel both "
+            "ways every two minutes, and deleting a row makes Ultron forget the fact. "
+            "Copied text and commands are never sent.<br><br>"
+            f"1. Create a connection with an API token at <a style='{link}' "
+            "href='https://app.notion.com/developers/connections'>app.notion.com/developers/connections</a>"
+            " and let it read, update and insert content.<br>"
+            "2. Make an empty Notion page. On it, open ••• &gt; Connections and add the connection.<br>"
+            "3. Paste the token and the link of that page here."
+        )
+        desc.setOpenExternalLinks(True)
+        desc.setWordWrap(True)
+        desc.setFont(QFont("Courier New", 8))
+        desc.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
+        lay.addWidget(desc)
+
+        self._status_lbl = QLabel()
+        self._status_lbl.setWordWrap(True)
+        self._status_lbl.setOpenExternalLinks(True)
+        self._status_lbl.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+        lay.addWidget(self._status_lbl)
+
+        cfg = get_notion_config()
+
+        def _field(caption: str, value: str, hint: str) -> QLineEdit:
+            lbl = QLabel(caption)
+            lbl.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
+            lbl.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+            lay.addWidget(lbl)
+            box = QLineEdit(value)
+            box.setPlaceholderText(hint)
+            box.setStyleSheet(f"""
+                QLineEdit {{
+                    background: {C.PANEL}; color: {C.TEXT};
+                    border: 1px solid {C.BORDER}; border-radius: 3px;
+                    padding: 6px; font-family: 'Courier New'; font-size: 8pt;
+                }}
+                QLineEdit:focus {{ border-color: {C.PRI}; }}
+            """)
+            lay.addWidget(box)
+            return box
+
+        self._token_in = _field("CONNECTION TOKEN (stays on this computer):", cfg["token"], "ntn_…")
+        self._token_in.setEchoMode(QLineEdit.EchoMode.Password)
+        self._page_in = _field("LINK OF THE NOTION PAGE:", cfg["page_id"], "https://www.notion.so/…")
+        lay.addSpacing(6)
+
+        def _button(text: str, colour: str, border: str, on_click) -> QPushButton:
+            btn = QPushButton(text)
+            btn.setFixedHeight(30)
+            btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(f"""
+                QPushButton {{ background: transparent; color: {colour};
+                    border: 1px solid {border}; border-radius: 3px; }}
+                QPushButton:hover {{ background: {C.PRI_GHO}; }}
+                QPushButton:disabled {{ color: {C.TEXT_DIM}; border-color: {C.BORDER}; }}
+            """)
+            btn.clicked.connect(on_click)
+            return btn
+
+        self._connect_btn = _button("▸ CONNECT", C.PRI, C.PRI_DIM, self._connect)
+        self._sync_btn = _button("SYNC NOW", C.PRI, C.PRI_DIM, self._sync)
+        self._stop_btn = _button("DISCONNECT", C.ACC, C.ACC, self._disconnect)
+        close_btn = _button("CLOSE", C.TEXT_MED, C.BORDER, self.hide)
+        for pair in ((self._connect_btn, self._sync_btn), (self._stop_btn, close_btn)):
+            row = QHBoxLayout(); row.setSpacing(6)
+            for btn in pair:
+                row.addWidget(btn)
+            lay.addLayout(row)
+        self._refresh()
+
+    def _say(self, text: str, colour: str):
+        self._status_lbl.setText(text)
+        self._status_lbl.setStyleSheet(f"color: {colour}; background: transparent;")
+        self.adjustSize()
+
+    def _refresh(self):
+        import html
+        from memory import notion_sync
+        on, state = notion_sync.connected(), notion_sync.status()
+        self._connect_btn.setEnabled(True)
+        self._sync_btn.setEnabled(on)
+        self._stop_btn.setEnabled(on)
+        if not on:
+            self._say("○ NOT CONNECTED", C.TEXT_DIM)
+        elif state["ok"] is False:
+            self._say(f"⚠ {html.escape(state['text'])}", C.ACC)
+        elif state["ok"]:
+            self._say(f"● {html.escape(state['text'])} <a style='color: {C.PRI};' "
+                      f"href='{html.escape(state['url'], quote=True)}'>Open the table</a>", C.GREEN)
+        else:
+            self._say("● CONNECTED", C.GREEN)
+
+    def _run(self, waiting: str, job):
+        """The network must not be waited for on the Qt thread."""
+        for btn in (self._connect_btn, self._sync_btn, self._stop_btn):
+            btn.setEnabled(False)
+        self._say(waiting, C.TEXT_MED)
+
+        def _work():
+            try:
+                job()
+                self._finished.emit(True, "")
+            except Exception as e:
+                self._finished.emit(False, str(e))
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _show_result(self, ok: bool, message: str):
+        import html
+        self._refresh()
+        if not ok:
+            self._say(f"⚠ {html.escape(message)}", C.ACC)
+
+    def _connect(self):
+        from memory import notion_sync
+        token, page = self._token_in.text(), self._page_in.text()
+        self._run("Connecting…", lambda: notion_sync.connect(token, page))
+
+    def _sync(self):
+        from memory import notion_sync
+        self._run("Syncing…", notion_sync.sync_now)
+
+    def _disconnect(self):
+        from memory import notion_sync
+        self._token_in.clear()
+        self._run("Disconnecting…", notion_sync.disconnect)
 
 
 class ClipboardPanel(QWidget):
@@ -4986,6 +5148,14 @@ class MainWindow(QMainWindow):
         mem_btn.clicked.connect(self._open_memory_panel)
         lay.addWidget(mem_btn)
 
+        notion_btn = QPushButton("🗂  MEMORY IN NOTION")
+        notion_btn.setFixedHeight(26)
+        notion_btn.setFont(QFont("Courier New", 7))
+        notion_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        notion_btn.setStyleSheet(_BTN_STYLE_DIM)
+        notion_btn.clicked.connect(self._open_notion_setup)
+        lay.addWidget(notion_btn)
+
         plugin_btn = QPushButton("🧩  PLUGINS")
         plugin_btn.setFixedHeight(26)
         plugin_btn.setFont(QFont("Courier New", 7))
@@ -6164,6 +6334,12 @@ class MainWindow(QMainWindow):
         ov = MemoryOverlay(parent=self.centralWidget())
         self._centre_overlay(ov)
         self._memory_overlay = ov
+
+    def _open_notion_setup(self):
+        self._close_setup()
+        ov = NotionOverlay(parent=self.centralWidget())
+        self._centre_overlay(ov)
+        self._notion_overlay = ov
 
     # ── Irreversible-action confirmation ─────────────────────────────────────
 

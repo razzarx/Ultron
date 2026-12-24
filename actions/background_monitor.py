@@ -44,9 +44,9 @@ def _load() -> dict:
 
 def _save(monitors: dict) -> None:
     from memory.memory_manager import load_memory, MEMORY_PATH, _lock
-    memory = load_memory()
-    memory["monitors"] = monitors
     with _lock:
+        memory = load_memory()
+        memory["monitors"] = monitors
         MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
         MEMORY_PATH.write_text(
             json.dumps(memory, indent=2, ensure_ascii=False),

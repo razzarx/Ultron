@@ -1,7 +1,7 @@
 import json
 import re
 from datetime import datetime
-from threading import Lock
+from threading import RLock
 from pathlib import Path
 import sys
 
@@ -14,7 +14,9 @@ def get_base_dir() -> Path:
 
 BASE_DIR         = get_base_dir()
 MEMORY_PATH      = BASE_DIR / "memory" / "long_term.json"
-_lock            = Lock()
+# Reentrant, so a read and the write that depends on it can be held together. The
+# Notion sync changes this file from its own thread.
+_lock            = RLock()
 MAX_VALUE_LENGTH = 380
 
 # ── Why there are two very different numbers here ────────────────────────────
@@ -159,10 +161,11 @@ def _recursive_update(target: dict, updates: dict) -> bool:
 def update_memory(memory_update: dict) -> dict:
     if not isinstance(memory_update, dict) or not memory_update:
         return load_memory()
-    memory = load_memory()
-    if _recursive_update(memory, memory_update):
-        save_memory(memory)
-        print(f"[Memory] 💾 Saved: {list(memory_update.keys())}")
+    with _lock:
+        memory = load_memory()
+        if _recursive_update(memory, memory_update):
+            save_memory(memory)
+            print(f"[Memory] 💾 Saved: {list(memory_update.keys())}")
     return memory
 
 def _entry_value(entry) -> str:
@@ -410,17 +413,41 @@ def remember(key: str, value: str, category: str = "notes") -> str:
 
 
 def forget(key: str, category: str = "notes") -> str:
-    memory = load_memory()
-    cat    = memory.get(category, {})
-    if key in cat:
-        del cat[key]
-        memory[category] = cat
-        save_memory(memory)
-        return f"Forgotten: {category}/{key}"
+    with _lock:
+        memory = load_memory()
+        cat    = memory.get(category, {})
+        if key in cat:
+            del cat[key]
+            memory[category] = cat
+            save_memory(memory)
+            return f"Forgotten: {category}/{key}"
     return f"Not found: {category}/{key}"
 
 
 forget_memory = forget
+
+
+def replace_fact(old: tuple[str, str] | None, expected: str | None,
+                 new: tuple[str, str] | None, value: str = "") -> bool:
+    """Move, change, add (`old` is None) or remove (`new` is None) one fact, given as
+    (category, key). Used for edits a person made in Notion, so the value is kept
+    whole rather than cut to MAX_VALUE_LENGTH.
+
+    Does nothing and returns False when the fact no longer holds `expected`, or when
+    `new` would overwrite a different fact: something else changed it meanwhile."""
+    with _lock:
+        memory = load_memory()
+        if old and _entry_value(memory.get(old[0], {}).get(old[1])) != (expected or ""):
+            return False
+        if new and new != old and _entry_value(memory.get(new[0], {}).get(new[1])):
+            return False
+        if old:
+            memory.get(old[0], {}).pop(old[1], None)
+        if new:
+            memory.setdefault(new[0], {})[new[1]] = {
+                "value": value, "updated": datetime.now().strftime("%Y-%m-%d")}
+        save_memory(memory)
+    return True
 
 
 # ── Session memory ─────────────────────────────────────────────────────────────
@@ -433,24 +460,25 @@ def save_session_summary(summary: str, language: str = "") -> None:
     summary = (summary or "").strip()
     if not summary:
         return
-    memory   = load_memory()
-    sessions = memory.get("sessions", [])
-    if not isinstance(sessions, list):
-        sessions = []
-    entry: dict = {
-        "date":    datetime.now().strftime("%Y-%m-%d"),
-        "summary": summary[:280],
-    }
-    if language:
-        entry["language"] = language
-    sessions.append(entry)
-    memory["sessions"] = sessions[-_SESSION_MAX:]
     with _lock:
-        MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        MEMORY_PATH.write_text(
-            json.dumps(memory, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        memory   = load_memory()
+        sessions = memory.get("sessions", [])
+        if not isinstance(sessions, list):
+            sessions = []
+        entry: dict = {
+            "date":    datetime.now().strftime("%Y-%m-%d"),
+            "summary": summary[:280],
+        }
+        if language:
+            entry["language"] = language
+        sessions.append(entry)
+        memory["sessions"] = sessions[-_SESSION_MAX:]
+        with _lock:
+            MEMORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+            MEMORY_PATH.write_text(
+                json.dumps(memory, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
     print(f"[Memory] 📝 Session saved ({entry['date']}): {summary[:60]}…")
 
 

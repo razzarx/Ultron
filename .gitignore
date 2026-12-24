@@ -11,6 +11,7 @@ config/whatsapp_web/
 # ── Personal Data & Storage ────────────────────────────────────────
 memory/long_term.json
 memory/*.db
+memory/notion_sync.json
 memory/drone_reports/
 memory/hive_repo/
 
