@@ -317,7 +317,7 @@ TOOL = {
     "name": "send_message",
     "description": (
         "Sends a text message via WhatsApp, Telegram, or another messaging "
-        "platform. Write 'message_text' in the USER'S OWN LANGUAGE, exactly "
+        "platform. Write 'message_text' in the language the user dictated it in, or the one they ask for, exactly "
         "what they asked to be said. If the result says the message was NOT "
         "sent, repeat that plainly along with the reason it gives — never "
         "tell the user a message was sent unless the result said it was."

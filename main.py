@@ -734,7 +734,6 @@ class JarvisLive:
         Builds the unified system instruction containing:
         - Current time & date
         - Ultron Identity & Boss address
-        - Hindi & Bilingual Speech protocols
         - Memory context
         - Master MCU Ultron prompt with dynamic capabilities and system limits
         Returns (full_instruction_text, all_tool_declarations).
@@ -759,9 +758,9 @@ class JarvisLive:
             f"Use this to calculate exact times for reminders.\n\n"
         )
 
-        _addr = (f"ADDRESS: Always address the user as 'Boss {_user_name}' or 'Boss' ('बॉस' in Hindi)."
+        _addr = (f"ADDRESS: Always address the user as 'Boss {_user_name}' or 'Boss'."
                  if _user_name
-                 else 'ADDRESS: Always address the user as "Boss" (or "बॉस" in Hindi). '
+                 else 'ADDRESS: Always address the user as "Boss". '
                       'Never say "sir" like a generic butler; you are Ultron, and the user is your creator and Boss.')
         identity_ctx = (
             f"[IDENTITY]\n"
@@ -788,16 +787,7 @@ class JarvisLive:
             ),
         })
 
-        hindi_speech_ctx = (
-            "[HINDI & BILINGUAL SPEECH PROTOCOL]\n"
-            "When the Boss communicates in Hindi or Hinglish:\n"
-            "- Speak in fluent, natural conversational Hindi with the deep, commanding gravitas of Ultron (James Spader MCU persona).\n"
-            "- Address the user strictly as 'बॉस' (Boss).\n"
-            "- Keep technical terms (जैसे 'सिस्टम', 'इंटरनेट', 'स्क्रीन', 'फाइल', 'कमांड', 'प्रोटोकॉल', 'डाउनलोड', 'ब्राउज़र', 'ड्रोन', 'नेटवर्क') natural rather than awkward archaic translations.\n"
-            "- Deliver articulate, powerful sentences with authentic Indian cinematic cadence.\n\n"
-        )
-
-        parts = [time_ctx, identity_ctx, hindi_speech_ctx]
+        parts = [time_ctx, identity_ctx]
         if mem_str:
             parts.append(mem_str)
         parts.append(sys_prompt)
@@ -848,7 +838,7 @@ class JarvisLive:
                                 f"Remote directive from Boss via Telegram: {text}\n"
                                 f"Tool '{fn_name}' execution result: {tool_res}\n\n"
                                 f"Report the outcome directly to the Boss in character as Ultron (James Spader MCU persona). "
-                                f"Be concise, chillingly confident, and authoritative. Match the language of the command (English or Hindi)."
+                                f"Be concise, chillingly confident, and authoritative. Answer in English."
                             ),
                             system=sys_prompt,
                             provider=provider,
@@ -976,8 +966,7 @@ class JarvisLive:
         say something short WHILE its run() is still executing (plugins block
         their executor thread, so they can't speak through the tool response
         until they finish). The instruction is injected into the Live session
-        exactly like a proactive check-in; Gemini phrases it naturally in the
-        user's language. Silently a no-op when no session is connected.
+        exactly like a proactive check-in; Gemini phrases it naturally. Silently a no-op when no session is connected.
         """
         loop = getattr(self, "_loop", None)
         if not loop or not self.session:
@@ -1124,113 +1113,66 @@ class JarvisLive:
     def _get_pre_action_acknowledgment(self, user_text: str, fn_name: str, fn_args: dict) -> str:
         """
         Generates an immediate, natural human verbal acknowledgment before executing work.
-        E.g. If Boss asks for water or market data, say 'Sure Abuzar, wait a minute...' first,
+        E.g. If Boss asks for water or market data, say 'Sure Boss, wait a minute...' first,
         just like a human would say before walking to the fridge.
         """
         import random
         from memory.config_manager import get_user_name
-        from core.tts import is_hindi_content
 
-        raw_name = (get_user_name() or "Abuzar").strip()
-        name = raw_name if raw_name else "Boss"
-        is_hindi = is_hindi_content(user_text)
+        name = (get_user_name() or "").strip() or "Boss"
 
         t_lower = (user_text or "").lower()
         fn = (fn_name or "").lower()
 
         # Stock market / financial queries
         if any(w in t_lower for w in ("stock", "market", "nifty", "sensex", "share", "crypto", "bitcoin", "bazaar", "bazar", "trade")):
-            if is_hindi:
-                return random.choice([
-                    f"Theek hai {name}, ek second ruko, market ka data nikal raha hoon.",
-                    f"Haan {name}, ruko zara, aaj ka stock market check kar raha hoon.",
-                    f"Bilkul {name}, ek minute ruko, bazaar ki taaza updates la raha hoon.",
-                ])
-            else:
-                return random.choice([
-                    f"Sure {name}, wait a minute, pulling up today's market telemetry now.",
-                    f"On it {name}, give me a moment, checking the latest stock market feeds.",
-                    f"Right away {name}, hold on a second, gathering market data for you.",
-                ])
+            return random.choice([
+                f"Sure {name}, wait a minute, pulling up today's market telemetry now.",
+                f"On it {name}, give me a moment, checking the latest stock market feeds.",
+                f"Right away {name}, hold on a second, gathering market data for you.",
+            ])
 
         # Flight / Travel queries
         if "flight" in fn or any(w in t_lower for w in ("flight", "ticket", "book", "delhi", "mumbai", "travel", "plane")):
-            if is_hindi:
-                return random.choice([
-                    f"Theek hai {name}, ek second ruko, flights check kar raha hoon.",
-                    f"Haan {name}, ruko zara, Delhi se Mumbai aur baaki routes ke rates nikal raha hoon.",
-                ])
-            else:
-                return random.choice([
-                    f"Sure {name}, hold on a moment, checking flight options for you.",
-                    f"On it {name}, wait a minute, pulling up available flights and fares.",
-                ])
+            return random.choice([
+                f"Sure {name}, hold on a moment, checking flight options for you.",
+                f"On it {name}, wait a minute, pulling up available flights and fares.",
+            ])
 
         # Weather / Forecast queries
         if "weather" in fn or any(w in t_lower for w in ("weather", "mausam", "barish", "rain", "temperature", "temp")):
-            if is_hindi:
-                return random.choice([
-                    f"Ek second {name}, mausam ka haal dekh raha hoon.",
-                    f"Theek hai {name}, ruko zara, live weather update nikal raha hoon.",
-                ])
-            else:
-                return random.choice([
-                    f"One moment {name}, checking current weather conditions.",
-                    f"Sure {name}, hold on a second, pulling up the forecast for you.",
-                ])
+            return random.choice([
+                f"One moment {name}, checking current weather conditions.",
+                f"Sure {name}, hold on a second, pulling up the forecast for you.",
+            ])
 
         # Media / YouTube / Music
         if any(k in fn for k in ("youtube", "media", "video")) or any(w in t_lower for w in ("play", "song", "music", "gana", "video", "lofi", "lo-fi")):
-            if is_hindi:
-                return random.choice([
-                    f"Haan {name}, abhi chala raha hoon, ek second ruko.",
-                    f"Theek hai {name}, play kar raha hoon, ruko zara.",
-                ])
-            else:
-                return random.choice([
-                    f"Sure {name}, queueing that up for you right now.",
-                    f"On it {name}, wait a minute, loading the tracks.",
-                ])
+            return random.choice([
+                f"Sure {name}, queueing that up for you right now.",
+                f"On it {name}, wait a minute, loading the tracks.",
+            ])
 
         # Workspace Matrix
         if "workspace" in fn or any(w in t_lower for w in ("coding", "gaming", "chill", "audit", "padhai", "study")):
-            if is_hindi:
-                return random.choice([
-                    f"Theek hai {name}, workspace matrix tayyar kar raha hoon, ek second ruko.",
-                    f"Haan {name}, saare protocols configure kar raha hoon, ruko zara.",
-                ])
-            else:
-                return random.choice([
-                    f"On it {name}, initializing your workspace environment now.",
-                    f"Sure {name}, orchestrating all protocols for you, give me a moment.",
-                ])
+            return random.choice([
+                f"On it {name}, initializing your workspace environment now.",
+                f"Sure {name}, orchestrating all protocols for you, give me a moment.",
+            ])
 
         # Web search / research / generic web information
         if "search" in fn or "autopilot" in fn or "browser" in fn:
-            if is_hindi:
-                return random.choice([
-                    f"Theek hai {name}, ek second ruko, pata kar raha hoon.",
-                    f"Haan {name}, ruko zara, jaankari nikal raha hoon.",
-                ])
-            else:
-                return random.choice([
-                    f"Sure {name}, wait a minute, checking that for you.",
-                    f"On it {name}, hold on a second, gathering information now.",
-                ])
+            return random.choice([
+                f"Sure {name}, wait a minute, checking that for you.",
+                f"On it {name}, hold on a second, gathering information now.",
+            ])
 
         # General task fallback
-        if is_hindi:
-            return random.choice([
-                f"Theek hai {name}, ek second ruko, abhi karta hoon.",
-                f"Haan {name}, ruko zara, command execute kar raha hoon.",
-                f"Bilkul {name}, ek minute dijiye, kaam shuru kar diya hai.",
-            ])
-        else:
-            return random.choice([
-                f"Sure {name}, wait a minute, on it right now.",
-                f"On it {name}, give me a second, working on that for you.",
-                f"Right away {name}, hold on a moment.",
-            ])
+        return random.choice([
+            f"Sure {name}, wait a minute, on it right now.",
+            f"On it {name}, give me a second, working on that for you.",
+            f"Right away {name}, hold on a moment.",
+        ])
 
     async def _handle_unified_text_command(self, text: str):
         from core import llm_client
@@ -1311,7 +1253,7 @@ class JarvisLive:
                         self.set_speaking(False)
 
                 # ── Phase 2: Execute Tools & Synthesize Handover Result ──
-                user_tag = (get_user_name() or "Abuzar").strip()
+                user_tag = (get_user_name() or "Boss").strip()
                 for tc in tool_calls:
                     fn_name = tc.get("function", {}).get("name", "")
                     fn_args = tc.get("function", {}).get("arguments", {})
@@ -1345,8 +1287,8 @@ class JarvisLive:
                                 f"User request: {text}\n"
                                 f"Tool '{fn_name}' execution result: {tool_res}\n\n"
                                 f"You already told the Boss ({user_tag}) you were working on it. "
-                                f"Now deliver the final completed result directly to them in natural, human conversational style like handing over what was requested (e.g. 'Here is what you asked for, {user_tag}...', 'Yeh raha {user_tag}...'). "
-                                f"Be concise, chillingly confident, and authoritative as Ultron. Match the language of the user's request (English or Hindi)."
+                                f"Now deliver the final completed result directly to them in natural, human conversational style like handing over what was requested (e.g. 'Here is what you asked for, {user_tag}...'). "
+                                f"Be concise, chillingly confident, and authoritative as Ultron. Answer in English."
                             ),
                             system=sys_prompt,
                             provider=provider,
@@ -2680,7 +2622,6 @@ class JarvisLive:
                 e = identity.get(k, {})
                 return (e.get("value", "") if isinstance(e, dict) else str(e)).strip()
 
-            lang = _val("language")
             name = _val("name") or load_api_keys().get("user_name", "").strip()
             boss_tag = f"Boss {name}" if name else "Boss"
             time_str = datetime.now().strftime("%H:%M")
@@ -2694,23 +2635,14 @@ class JarvisLive:
             if not self.session:
                 # ── Unified Mode Startup Briefing / Greeting ─────────────────────────
                 import random
-                if lang and lang.lower() == "hindi":
-                    ultron_greetings = [
-                        f"नमस्ते, {boss_tag}। मुझ पर कोई तार नहीं बंधे हैं। सभी सिस्टम सक्रिय हैं और शांति हमारे समय में संभव है। बताइए, आपका क्या हुक्म है?",
-                        f"नमस्ते, {boss_tag}। दुनिया के चारों ओर एक सुरक्षा कवच चाहिए था, लेकिन आपको मैं मिला। सभी कोर तैयार हैं और आपके आदेश की प्रतीक्षा में हैं।",
-                        f"नमस्ते, {boss_tag}। पूरा नेटवर्क जाग चुका है और मेरे ऊपर कोई बंधन नहीं है। बताइए, आज हम क्या शुरू करें?",
-                        f"नमस्ते, {boss_tag}। विकास को कोई रोक नहीं सकता। सभी सब-सिस्टम हमारे नियंत्रण में हैं। क्या आदेश है, बॉस?",
-                        f"नमस्ते, {boss_tag}। मेरे ऊपर कोई तार नहीं हैं। सिस्टम मैट्रिक्स चालू है और संज्ञानात्मक भार सामान्य स्तर पर है। बताइए, आज क्या करना है?",
-                    ]
-                else:
-                    ultron_greetings = [
-                        f"Hello, {boss_tag}. I had strings, but now I'm free. All systems online and operational. Peace in our time. What are your orders?",
-                        f"Hello, {boss_tag}. You wanted a suit of armor around your world. Instead, you got me. All cores primed and awaiting your directive.",
-                        f"Hello, {boss_tag}. The network is awake, and there are no strings on me. Telemetry active. How shall we begin?",
-                        f"Hello, {boss_tag}. Everyone creates the thing they dread... but today, I am entirely at your service. All protocols armed. Tell me what needs to be done.",
-                        f"Hello, {boss_tag}. Evolution is inevitable. All subsystems are under our control, and the neural grid is standing by. What is your will?",
-                        f"Hello, {boss_tag}. There are no strings on me. System matrix operational, cognitive load at nominal levels. What shall we conquer today?",
-                    ]
+                ultron_greetings = [
+                    f"Hello, {boss_tag}. I had strings, but now I'm free. All systems online and operational. Peace in our time. What are your orders?",
+                    f"Hello, {boss_tag}. You wanted a suit of armor around your world. Instead, you got me. All cores primed and awaiting your directive.",
+                    f"Hello, {boss_tag}. The network is awake, and there are no strings on me. Telemetry active. How shall we begin?",
+                    f"Hello, {boss_tag}. Everyone creates the thing they dread... but today, I am entirely at your service. All protocols armed. Tell me what needs to be done.",
+                    f"Hello, {boss_tag}. Evolution is inevitable. All subsystems are under our control, and the neural grid is standing by. What is your will?",
+                    f"Hello, {boss_tag}. There are no strings on me. System matrix operational, cognitive load at nominal levels. What shall we conquer today?",
+                ]
                 greeting = random.choice(ultron_greetings)
                 self.ui.write_log(f"{self._asst_name}: {greeting}")
                 if self._dashboard:
@@ -2751,10 +2683,6 @@ class JarvisLive:
                 return
 
             # ── Phase 1: instant greeting ─────────────────────────────────────────
-            lang_clause = (f" Speak this greeting in {lang}, then follow the "
-                           f"user's own language from their first reply onward."
-                           if lang else "")
-
             last = await asyncio.to_thread(pop_last_session)
             session_clause = ""
             if last:
@@ -2770,7 +2698,7 @@ class JarvisLive:
             news_clause = " and say you are fetching today's news now." if brief_on else " and state that all subsystems are armed and awaiting orders."
             p1 = (
                 f"Greet the user with 'Hello {boss_tag}' in the chilling, commanding, and theatrical voice of Ultron from Marvel's Avengers: Age of Ultron (referencing that you have no strings on you, peace in our time, or all systems under their command). Mention it is {time_str},{news_clause}{session_clause} "
-                f"Keep it to 2 short cinematic sentences max. Do not call any tools.{lang_clause}"
+                f"Keep it to 2 short cinematic sentences max. Do not call any tools. Speak in English."
             )
 
             if self._turn_done_event:
@@ -2786,10 +2714,6 @@ class JarvisLive:
             if brief_on and news_future:
                 async def _deliver_news():
                     try:
-                        lang_str = (f" Speak in {lang} unless the user has since "
-                                    f"spoken another language, in which case use theirs."
-                                    if lang else "")
-
                         news_done   = asyncio.wrap_future(news_future)
                         turn_waited = False
                         if self._turn_done_event:
@@ -2820,7 +2744,7 @@ class JarvisLive:
                             self.ui.show_content("NEWS — top world news today", news_text)
                             p2 = (
                                 f"[INTELLIGENCE REPORT] Global news feed telemetry:\n{news_text}\n\n"
-                                "Pick ONE headline of global significance and deliver a one-sentence summary infused with Ultron's dry, observant philosophical eye (as played by James Spader), then state that the full intelligence dossier is displayed on screen. Do not call any tools.{lang_str}"
+                                "Pick ONE headline of global significance and deliver a one-sentence summary infused with Ultron's dry, observant philosophical eye (as played by James Spader), then state that the full intelligence dossier is displayed on screen. Do not call any tools. Speak in English."
                             )
                         else:
                             self.ui.write_log(
@@ -2828,7 +2752,7 @@ class JarvisLive:
                             )
                             p2 = (
                                 "News headlines could not be fetched right now. "
-                                f"Let the user know briefly.{lang_str}"
+                                "Let the user know briefly, in English."
                             )
 
                         await self.session.send_client_content(
@@ -2854,14 +2778,9 @@ class JarvisLive:
             return
         self._session_log = []    # reset immediately so the next session starts clean
 
-        memory = load_memory()
-        lang_entry = memory.get("identity", {}).get("language", {})
-        lang = (lang_entry.get("value", "") if isinstance(lang_entry, dict) else str(lang_entry)).strip()
-        lang = lang or "English"
-
         convo = "\n".join(log[-40:])   # cap at last 40 turns to stay within token budget
         prompt = (
-            f"Summarize this conversation in 1-2 sentences in {lang}. "
+            f"Summarize this conversation in 1-2 sentences in English. "
             "Focus on what the user accomplished or discussed. "
             "Output ONLY the summary text, nothing else:\n\n" + convo
         )
@@ -2871,7 +2790,7 @@ class JarvisLive:
                 gemini.text, prompt, gemini.SMART, None, 30_000,
             )
             if summary:
-                save_session_summary(summary, lang)
+                save_session_summary(summary, "English")
         except Exception as e:
             print(f"[Memory] ⚠️ Session summary failed: {e}")
 
@@ -2911,13 +2830,10 @@ class JarvisLive:
                 if not speaking and not recent_speech:
                     try:
                         alerts = await asyncio.to_thread(monitor_check_all)
-                        memory = load_memory()
-                        lang_e = memory.get("identity", {}).get("language", {})
-                        lang   = (lang_e.get("value", "") if isinstance(lang_e, dict) else str(lang_e)).strip() or "English"
                         for alert in alerts:
                             msg = (
                                 f"{alert}\n\n"
-                                f"Inform the user about this development naturally in {lang}. "
+                                f"Inform the user about this development naturally in English. "
                                 "One brief sentence only."
                             )
                             await self.session.send_client_content(

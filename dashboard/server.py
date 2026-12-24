@@ -619,7 +619,7 @@ class DashboardServer:
             if not raw:
                 return JSONResponse({"error": "Empty text"}, status_code=400)
             try:
-                from core.tts import _clean_tts_text, resolve_voice_for_text
+                from core.tts import _clean_tts_text
                 from memory.config_manager import get_edge_voice, get_voice_rate, get_voice_pitch
                 import edge_tts
 
@@ -630,7 +630,7 @@ class DashboardServer:
                 # Cap length for ultra-responsive mobile playback
                 clean_capped = clean[:600]
                 default_voice = get_edge_voice() or "en-US-ChristopherNeural"
-                voice = resolve_voice_for_text(clean_capped, default_voice)
+                voice = default_voice
                 rate = get_voice_rate() or "+15%"
                 pitch = get_voice_pitch(voice) or "-18Hz"
                 if "hi-in" in voice.lower():

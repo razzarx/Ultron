@@ -110,7 +110,7 @@ TOOL = {
             "action": {"type": "STRING",
                        "description": "run (start) | status | result (the last finished answer) | stop"},
             "request": {"type": "STRING",
-                        "description": "For run: the user's full request in their own language, with every "
+                        "description": "For run: the user's full request in English, with every "
                                        "detail that matters"},
         },
         "required": ["action"],

@@ -406,40 +406,6 @@ class Pyttsx3TTSEngine:
                 pass
 
 
-# ── Dynamic Language-Aware Neural Voice Routing ─────────────────────────────
-
-def is_hindi_content(text: str) -> bool:
-    """Detects Devanagari script or conversational Hindi / Hinglish phrasing."""
-    if not text:
-        return False
-    # 1. Devanagari Unicode block (U+0900 to U+097F)
-    if re.search(r"[\u0900-\u097F]", text):
-        return True
-    # 2. Conversational Hindi / Hinglish vocabulary markers
-    hinglish_markers = {
-        "haan", "nahi", "nahin", "kya", "kaise", "kaisa", "kaisi", "karenge",
-        "karna", "karo", "kijiye", "kariye", "theek", "thik", "accha", "achha",
-        "bataiye", "batao", "hum", "aap", "mera", "meri", "mere", "aapka", "aapki",
-        "namaste", "namaskar", "shukriya", "dhanyawad", "alvida", "kholo", "chalu",
-        "band", "roko", "aaj", "kal", "abhi", "zaroor", "bolo", "boliye", "kripya",
-        "sunao", "suno", "madad", "chahiye", "raha", "rahe", "rahi", "hoga", "hogi"
-    }
-    words = set(re.findall(r"\b[a-zA-Z]+\b", text.lower()))
-    return len(words.intersection(hinglish_markers)) >= 2
-
-
-def resolve_voice_for_text(text: str, default_voice: str) -> str:
-    """Dynamically routes text to an appropriate high-fidelity neural voice."""
-    if is_hindi_content(text):
-        v_lower = (default_voice or "").lower()
-        # If user selected a female assistant voice (FRIDAY, Nova), use Swara
-        if any(f in v_lower for f in ("aria", "jenny", "swara", "female", "kore", "aoede", "friday", "nova")):
-            return "hi-IN-SwaraNeural"
-        # For Ultron and other male personas, use deep commanding Madhur Neural
-        return "hi-IN-MadhurNeural"
-    return default_voice
-
-
 class EdgeTTSEngine:
     """Microsoft EdgeTTS – free, high-fidelity neural voices with chunked resilience."""
 
@@ -500,7 +466,7 @@ class EdgeTTSEngine:
             async def _safe_synth(c: str) -> bytes:
                 async with sem:
                     try:
-                        chunk_voice = resolve_voice_for_text(c, active_voice)
+                        chunk_voice = active_voice
                         chunk_pitch = active_pitch
                         if "hi-in" in chunk_voice.lower():
                             chunk_pitch = "-15Hz"

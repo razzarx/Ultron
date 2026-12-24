@@ -70,7 +70,7 @@ _SHARED_RULES = (
     "You work inside the Ultron app and have only what is in this message: you cannot open files, "
     "use other tools, run code, send, buy or change anything. Never say that you did. If something "
     "should be done, list it as a proposed action for the user. "
-    "Write in the language of the user's request."
+    "Write in English, whatever language the request is in, except for a text the user wants in another language."
 )
 _FACTS_MARK = "FACTS:"
 
