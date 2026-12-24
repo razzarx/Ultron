@@ -25,7 +25,7 @@
 - **🧬 Project Prometheus (Autonomous Self-Evolution)**: Dynamically synthesizes, compiles, tests, and hot-loads new Python actions directly into memory without restarting the process.
 - **⏳ Project Chronos (Predictive Proactive Engine)**: Background context watchdog that senses active applications, tracks developer fatigue, and engages Gaming/Render Overdrive Mode.
 - **🖐️ Project Minority (Touchless Spatial Gestural Control)**: Pure OpenCV real-time hand-tracking allowing you to wake Ultron, lockdown workstation, swipe tracks, and adjust volume without physical contact.
-- **🧠 Project Cerebro (Infinite Neural Memory Graph)**: Local SQLite knowledge graph with L2-normalized TF-IDF vector embeddings for semantic RAG recall and multi-hop relationship traversal.
+- **🧠 Project Cerebro (Infinite Neural Memory Graph)**: Local SQLite knowledge graph searched by meaning and by words, with the connections of each fact found.
 - **🏠 Project Genesis (Full IoT Smart Room Dominion)**: Environmental synchronization via Home Assistant (Crimson Red Alert on sentry breach, Cyan on coding, Amber on chill, Stealth Blackout).
 - **🎙️ Project Deep-Vocal (James Spader DSP Warp Engine)**: Offline neural voice synthesis pipeline with dual metallic comb filters, sub-octave vibranium bass, and soft-knee analog saturation.
 - **👁️ Procedural Holographic HUD**: 60 FPS Marvel-style procedural visualizations on Ultron’s face that dynamically reflect your active task (`CODE`, `SEARCH`, `PURGE`, `GHOST`, `SENTRY`, `MATRIX`, `SONIC`, `COGNITION`).
@@ -87,7 +87,7 @@ python main.py
 ### 4. Project Cerebro (Infinite Neural Memory Vector Graph / Local RAG)
 * **Files**: `memory/cerebro_graph.py` & `actions/cerebro_memory.py`
 * **Trigger Phrases**: *"Ultron, recall my flight details"*, *"Remember that I prefer dark mode"*, *"Show connections for Project Ultron"*
-* Maintains an encrypted SQLite knowledge graph pairing concept nodes and weighted directed edges with L2-normalized cosine vector embeddings. Supports semantic fuzzy search even when exact words differ (e.g. querying *"plane tickets"* finds *"IndiGo 6E-204 to Mumbai"*).
+* Keeps facts and the links between them in an unencrypted SQLite file on this computer. With Gemini as the provider, search also goes by meaning (*"plane tickets"* is meant to find *"IndiGo 6E-204 to Mumbai"*, in any language): the text of each saved fact and each search is sent to Google's embedding model. With another provider, or offline, it searches by words only and sends nothing.
 
 ### 5. Project Genesis (Full IoT Smart Room Dominion)
 * **File**: `actions/iot_overlord.py`
@@ -150,7 +150,7 @@ Ultron/
 │   ├── sentry_protocol.py    # Perimeter lockdown & mobile breach broadcast
 │   └── drone_swarm.py        # Parallel sub-agent worker swarm & 3D HUD telemetry
 ├── memory/
-│   ├── cerebro_graph.py      # SQLite Knowledge Graph & L2 Cosine Vector Engine
+│   ├── cerebro_graph.py      # SQLite Knowledge Graph & search by meaning and words
 │   ├── cerebro_graph.db      # Neural graph database with entities, edges & embeddings
 │   ├── workspace_presets.json# Presets for coding, gaming, study, chill, & cyber modes
 │   └── workspace_recall.db   # FTS5 neural memory database (local & encrypted)
@@ -171,7 +171,7 @@ Ultron comes equipped with **51 auto-discovered native tools**, categorized belo
 | **`self_evolution`** | `actions/self_evolution.py` | **Project Prometheus**: Synthesizes, compiles, and hot-loads new Python actions directly into memory without restarting. |
 | **`chronos_predictive`** | `actions/chronos_predictive.py` | **Project Chronos**: Anticipatory context briefings, gaming/render overdrive mode, and developer fatigue watchdog. |
 | **`gesture_control`** | `actions/gesture_control.py` | **Project Minority**: Touchless OpenCV webcam hand-tracking (Open Palm, Fist Clench, Swipe, Volume Up/Down). |
-| **`cerebro_memory`** | `actions/cerebro_memory.py` | **Project Cerebro**: Infinite Neural Memory Vector Graph & Local RAG with L2-normalized cosine similarity. |
+| **`cerebro_memory`** | `actions/cerebro_memory.py` | **Project Cerebro**: Knowledge graph of saved facts, searched by meaning and by words. |
 | **`iot_overlord`** | `actions/iot_overlord.py` | **Project Genesis**: Full room lighting dominion (Crimson Red Alert, Matrix Cyan, Warm Amber, Stealth Blackout). |
 | **`voice_matrix`** | `actions/voice_matrix.py` | **Project Deep-Vocal**: James Spader MCU Ultron robotic DSP warp engine, vocoder tuning, and offline vocal synthesis. |
 

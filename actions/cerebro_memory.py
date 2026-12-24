@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
+from memory import embeddings
 from memory.cerebro_graph import (
     upsert_node,
     link_entities,
@@ -32,7 +33,7 @@ def recall_graph(query: str, top_k: int = 5) -> str:
 
     lines = [
         f"[CEREBRO] NEURAL GRAPH RAG - Query: '{clean_q}'",
-        f"Retrieved {len(results)} top semantic nodes with topological connections:",
+        f"The {len(results)} closest saved facts. Some may be unrelated: use only what fits.",
         "=" * 55,
     ]
 
@@ -97,8 +98,9 @@ def render_subgraph(entity: str) -> str:
         return "Specify entity to render subgraph for."
 
     results = semantic_query(clean_ent, top_k=1, depth=2)
-    if not results:
-        return f"Entity '@{clean_ent}' not found in Cerebro Knowledge Graph."
+    if not results or results[0]["entity"] != clean_ent:
+        close = f" The closest is '@{results[0]['entity']}'." if results else ""
+        return f"Entity '@{clean_ent}' not found in Cerebro Knowledge Graph.{close}"
 
     root = results[0]
     lines = [
@@ -134,7 +136,7 @@ def render_metrics() -> str:
         f"* Semantic Edges:       {m['edge_count']}\n"
         f"* Network Density:      {m['density']:.4f}\n"
         f"* Node Type Breakdown:  {types_str}\n"
-        f"* Local Vector Engine:  TF-IDF L2 Cosine (<1ms RAG latency)\n"
+        f"* Search:               {'by meaning and words' if embeddings.available() else 'by words only'}\n"
         f"* Storage Location:     {m['storage_path']}\n"
         f"=" * 55
     )

@@ -7,8 +7,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import numpy as np
+
 from actions.cerebro_memory import TOOL, cerebro_memory
 from memory import cerebro_graph as graph
+from memory import embeddings
 
 
 class CerebroTest(unittest.TestCase):
@@ -18,7 +21,14 @@ class CerebroTest(unittest.TestCase):
         patch = mock.patch.object(graph, "_DB_PATH", Path(folder.name) / "graph.db")
         patch.start()
         self.addCleanup(patch.stop)
+        self.use_model(False)
         graph.upsert_node("flight:del_bom", "flight", "IndiGo 6E-204 to Mumbai", {"seat": "12A"})
+
+    def use_model(self, on, embed=None):
+        for name, value in (("available", lambda: on), ("embed", embed)):
+            patch = mock.patch.object(embeddings, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def find(self, query):
         return [r["entity"] for r in graph.semantic_query(query)]
@@ -54,6 +64,71 @@ class CerebroTest(unittest.TestCase):
 
     def test_unrelated_search_finds_nothing(self):
         self.assertEqual(self.find("zzz qqq"), [])
+
+    def test_words_in_cyrillic_are_found(self):
+        graph.upsert_node("person:maria", "person", "Мария е сестра ми", {"град": "Пловдив"})
+        self.assertEqual(self.find("сестра")[0], "person:maria")
+        self.assertIn("пловдив", graph._tokenize("Град Пловдив"))
+
+    def test_subgraph_does_not_show_a_different_fact(self):
+        self.assertIn("not found", cerebro_memory({"action": "subgraph", "entity": "flight"}))
+        self.assertIn("12A", str(graph.semantic_query("flight:del_bom")[0]))
+
+
+class MeaningTest(CerebroTest):
+    """The same facts, searched with a stand-in model that knows one topic."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+
+        def vector(text):
+            travel = any(w in text.lower() for w in ("indigo", "plane", "самолет"))
+            return np.array([1, 0] if travel else [0, 1], dtype=np.float32)
+
+        def embed(query, documents):
+            self.sent.append([title for title, _ in documents])
+            return vector(query), [vector(f"{a} {b}") for a, b in documents]
+
+        self.embed = embed
+        self.use_model(True, embed)
+
+    def test_found_by_meaning_in_another_language(self):
+        for i in range(10):
+            graph.upsert_node(f"note:{i}", "note", f"Reminder {i}")
+        for query in ("plane tickets", "билети за самолет"):
+            self.assertEqual(self.find(query)[0], "flight:del_bom")
+
+    def test_each_fact_is_sent_once_until_it_changes(self):
+        self.find("plane")
+        self.find("plane")
+        graph.upsert_node("flight:del_bom", properties={"gate": "4"})
+        self.find("plane")
+        self.assertEqual([len(s) for s in self.sent], [1, 0, 1])
+
+    def test_falls_back_to_words_when_the_model_fails(self):
+        self.use_model(True, lambda query, documents: None)
+        self.assertEqual(self.find("indigo"), ["flight:del_bom"])
+
+    # Does not apply here: search by meaning always returns the closest facts.
+    test_unrelated_search_finds_nothing = None
+
+
+class EmbeddingsTest(unittest.TestCase):
+    def test_facts_are_not_sent_when_another_provider_is_chosen(self):
+        from core import gemini
+        from memory import config_manager
+        with mock.patch.object(gemini, "api_key", return_value="key"), \
+                mock.patch.object(config_manager, "get_ai_provider", return_value="ollama"):
+            self.assertFalse(embeddings.available())
+
+    def test_a_failure_rests_the_model(self):
+        from core import gemini
+        with mock.patch.object(embeddings, "_resting_until", 0.0), \
+                mock.patch.object(embeddings, "available", return_value=True), \
+                mock.patch.object(gemini, "client", side_effect=OSError("offline")):
+            self.assertIsNone(embeddings.embed("q", []))
+            self.assertGreater(embeddings._resting_until, 0)
 
 
 if __name__ == "__main__":
