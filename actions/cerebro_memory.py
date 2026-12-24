@@ -226,6 +226,10 @@ TOOL = {
                 "type": "STRING",
                 "description": "Human-readable label or title for this node"
             },
+            "properties": {
+                "type": "STRING",
+                "description": "For remember: the details to save, as a JSON object (e.g. '{\"seat\": \"12A\", \"date\": \"2026-05-04\"}'). Added to what is already saved"
+            },
             "target_entity": {
                 "type": "STRING",
                 "description": "Target entity when creating a link (e.g. 'city:mumbai')"

@@ -3,7 +3,8 @@ memory/cerebro_graph.py — Project Cerebro: Infinite Neural Memory Vector Graph
 
 Implements a local, high-performance SQLite Knowledge Graph with:
 1. Entity-Relationship nodes and weighted directed edges.
-2. Lightweight semantic TF-IDF / n-gram vector embeddings with L2-normalized cosine similarity.
+2. TF-IDF search over words and character 3-grams, scored by cosine similarity. It matches
+   spelling, not meaning: "plane tickets" does not find "IndiGo flight".
 3. Multi-hop sub-graph traversal for deep context synthesis.
 """
 from __future__ import annotations
@@ -18,8 +19,6 @@ import re
 import sqlite3
 import time
 from typing import Any, Optional
-
-import numpy as np
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _DB_PATH = _BASE_DIR / "memory" / "cerebro_graph.db"
@@ -56,13 +55,6 @@ def _get_db() -> sqlite3.Connection:
                 FOREIGN KEY(target_id) REFERENCES nodes(id) ON DELETE CASCADE
             )
         """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS embeddings (
-                node_id INTEGER PRIMARY KEY,
-                vector_json TEXT,
-                FOREIGN KEY(node_id) REFERENCES nodes(id) ON DELETE CASCADE
-            )
-        """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_nodes_entity ON nodes(entity)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_edges_src ON edges(source_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_edges_tgt ON edges(target_id)")
@@ -78,35 +70,30 @@ def _tokenize(text: str) -> list[str]:
     return words + trigrams[:60]
 
 
-def _build_vector(text: str, vocab: dict[str, int]) -> np.ndarray:
-    """Build L2-normalized bag-of-tokens vector against vocabulary."""
-    tokens = _tokenize(text)
-    dim = len(vocab)
-    if dim == 0:
-        return np.zeros(1, dtype=np.float32)
-    vec = np.zeros(dim, dtype=np.float32)
-    for tok in tokens:
-        idx = vocab.get(tok)
-        if idx is not None and idx < dim:
-            vec[idx] += 1.0
-    norm = np.linalg.norm(vec)
-    if norm > 1e-6:
-        vec = vec / norm
-    return vec
+def _rank(query: str, documents: dict[int, str]) -> list[tuple[int, float]]:
+    """(id, cosine similarity) for every document that shares a token, best first.
 
+    Vectors are built here from the current text rather than stored. Stored ones
+    were numbered against the vocabulary of the day they were saved, so each new
+    fact made older ones impossible to compare, and they dropped out of search."""
+    counts = {i: collections.Counter(_tokenize(text)) for i, text in documents.items()}
+    seen_in = collections.Counter(tok for c in counts.values() for tok in c)
+    total = len(documents)
 
-def _get_corpus_vocab(conn: sqlite3.Connection) -> dict[str, int]:
-    """Constructs dynamic vocabulary from indexed nodes."""
-    cur = conn.cursor()
-    cur.execute("SELECT entity, label, properties FROM nodes")
-    rows = cur.fetchall()
-    counts = collections.Counter()
-    for entity, label, props in rows:
-        tokens = _tokenize(f"{entity} {label} {props}")
-        counts.update(tokens)
-    # Take top 800 most informative tokens
-    common = [tok for tok, _ in counts.most_common(800)]
-    return {tok: i for i, tok in enumerate(common)}
+    def weigh(tokens: collections.Counter) -> dict[str, float]:
+        vec = {t: n * (math.log((1 + total) / (1 + seen_in[t])) + 1.0) for t, n in tokens.items()}
+        norm = math.sqrt(sum(v * v for v in vec.values()))
+        return {t: v / norm for t, v in vec.items()} if norm else {}
+
+    wanted = weigh(collections.Counter(_tokenize(query)))
+    scored = []
+    for i, c in counts.items():
+        vec = weigh(c)
+        score = sum(w * vec.get(t, 0.0) for t, w in wanted.items())
+        if score > 0:
+            scored.append((i, score))
+    scored.sort(key=lambda pair: pair[1], reverse=True)
+    return scored
 
 
 def upsert_node(
@@ -115,42 +102,47 @@ def upsert_node(
     label: str = "",
     properties: dict | None = None
 ) -> int:
-    """Creates or updates a node in the Cerebro Graph and refreshes its vector embedding."""
+    """Creates a node, or updates the parts of an existing one that are given.
+
+    New properties are merged into the saved ones, and a type or label left at its
+    default never replaces what is already there."""
     clean_entity = (entity or "").strip().lower()
     if not clean_entity:
         raise ValueError("Entity identifier cannot be empty.")
 
     clean_type = (node_type or "concept").strip().lower()
-    clean_label = (label or entity).strip()
-    props_json = json.dumps(properties or {}, ensure_ascii=False)
+    clean_label = (label or "").strip()
     now = time.time()
 
     conn = _get_db()
     try:
         with conn:
             cur = conn.cursor()
-            cur.execute("""
-                INSERT INTO nodes (entity, node_type, label, properties, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(entity) DO UPDATE SET
-                    node_type = excluded.node_type,
-                    label = excluded.label,
-                    properties = excluded.properties,
-                    updated_at = excluded.updated_at
-            """, (clean_entity, clean_type, clean_label, props_json, now, now))
-            node_id = cur.lastrowid
-            if not node_id:
-                cur.execute("SELECT id FROM nodes WHERE entity = ?", (clean_entity,))
-                node_id = cur.fetchone()[0]
+            cur.execute("SELECT id, node_type, label, properties FROM nodes WHERE entity = ?",
+                        (clean_entity,))
+            row = cur.fetchone()
+            if row is None:
+                cur.execute("""
+                    INSERT INTO nodes (entity, node_type, label, properties, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (clean_entity, clean_type, clean_label or entity.strip(),
+                      json.dumps(properties or {}, ensure_ascii=False), now, now))
+                return cur.lastrowid
 
-            # Update semantic embedding
-            vocab = _get_corpus_vocab(conn)
-            text_rep = f"{clean_entity} {clean_label} {props_json}"
-            vec = _build_vector(text_rep, vocab)
+            node_id, old_type, old_label, old_props = row
+            try:
+                merged = json.loads(old_props or "{}")
+            except ValueError:
+                merged = {}
+            merged.update(properties or {})
+            # Callers fill in the entity id when no label was given.
+            if not clean_label or clean_label.lower() == clean_entity:
+                clean_label = old_label
             cur.execute("""
-                INSERT OR REPLACE INTO embeddings (node_id, vector_json)
-                VALUES (?, ?)
-            """, (node_id, json.dumps(vec.tolist())))
+                UPDATE nodes SET node_type = ?, label = ?, properties = ?, updated_at = ?
+                WHERE id = ?
+            """, (old_type if clean_type == "concept" else clean_type, clean_label,
+                  json.dumps(merged, ensure_ascii=False), now, node_id))
 
         return node_id
     finally:
@@ -191,28 +183,10 @@ def semantic_query(query: str, top_k: int = 5, depth: int = 1) -> list[dict]:
     """
     conn = _get_db()
     try:
-        vocab = _get_corpus_vocab(conn)
-        if not vocab:
-            return []
-
-        q_vec = _build_vector(query, vocab)
         cur = conn.cursor()
-
-        cur.execute("SELECT node_id, vector_json FROM embeddings")
-        emb_rows = cur.fetchall()
-
-        scores = []
-        for n_id, v_json in emb_rows:
-            try:
-                v = np.array(json.loads(v_json), dtype=np.float32)
-                # Cosine similarity
-                sim = float(np.dot(q_vec, v))
-                scores.append((n_id, sim))
-            except Exception:
-                continue
-
-        scores.sort(key=lambda t: t[1], reverse=True)
-        top_nodes = scores[:top_k]
+        cur.execute("SELECT id, entity, label, properties FROM nodes")
+        documents = {i: f"{entity} {label} {props}" for i, entity, label, props in cur.fetchall()}
+        top_nodes = _rank(query, documents)[:top_k]
 
         results = []
         for n_id, score in top_nodes:
