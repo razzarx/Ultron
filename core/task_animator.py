@@ -20,7 +20,7 @@ Renders authentic, task-specific Marvel/Ultron holographic visualizations at 60 
      - Orbiting 3D stealth drone fleet with perspective scaling and tilted orbital inclination.
      - Glowing plasma thruster contrails and active laser telemetry links with traveling data pulses.
      - Rotating hexagonal hive grid and drone status readouts.
-  5. SENTRY / DEFENSE (sentry_protocol, biometric_sentinel):
+  5. SENTRY / DEFENSE (sentry_protocol):
      - Dual counter-rotating tactical sonar sweeps (inner rapid scan + outer perimeter scan).
      - Vibrating laser tripwire with hazard stripes and pulsing crimson defense lattice.
      - Heavy angular tactical combat corner brackets with threat acquisition boxes.
@@ -209,7 +209,7 @@ class TaskAnimator:
             return "GHOST"
         if any(k in clean for k in ("drone", "swarm", "sub_ultron", "fleet", "worker", "parallel_swarm", "multi_agent")):
             return "SWARM"
-        if any(k in clean for k in ("sentry", "security", "surveillance", "biometric", "face_auth", "face_id", "audit", "auditor", "port_scan", "ports", "listening", "airspace", "lockdown", "iot")):
+        if any(k in clean for k in ("sentry", "security", "surveillance", "audit", "auditor", "port_scan", "ports", "listening", "airspace", "lockdown", "iot")):
             return "SENTRY"
         if any(k in clean for k in ("audio", "sound", "music", "video", "youtube", "warp", "volume", "media", "sfx", "meeting", "scribe", "record")):
             return "SONIC"
