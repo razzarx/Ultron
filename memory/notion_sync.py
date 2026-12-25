@@ -28,7 +28,7 @@ from typing import Callable, Optional
 import requests
 
 from memory import cerebro_graph, memory_manager
-from memory.config_manager import get_notion_config, save_notion_config
+from memory.config_manager import get_notion_config, save_notion_config, save_notion_hidden
 
 _API = "https://api.notion.com/v1"
 _VERSION = "2026-03-11"
@@ -56,7 +56,12 @@ _EDITED = "the user, edited in Notion"
 
 
 class NotionError(Exception):
-    """A problem the person can read about in the Notion panel."""
+    """A problem the person can read about in the Notion panel. `code` is Notion's answer,
+    or 0 when it did not come from Notion."""
+
+    def __init__(self, text: str, code: int = 0):
+        super().__init__(text)
+        self.code = code
 
 
 # ── Notion's side ────────────────────────────────────────────────────────────
@@ -83,11 +88,11 @@ class _Client:
         except ValueError:
             detail = ""
         raise NotionError({
-            401: "Notion did not accept the token.",
+            401: "Notion did not accept the token. It may have expired or been replaced.",
             403: "The connection may not do this. Allow it to read, update and insert content.",
             404: "Notion cannot find the page. Add the connection to it: ••• > Connections.",
             429: "Notion is limiting requests. Ultron will try again.",
-        }.get(r.status_code, f"Notion answered with error {r.status_code}. {detail}".strip()))
+        }.get(r.status_code, f"Notion answered with error {r.status_code}. {detail}".strip()), r.status_code)
 
     def pages(self, method: str, path: str, body: dict | None = None) -> list[dict]:
         """Every result of a paged list, or an error: never only a part of it."""
@@ -104,6 +109,10 @@ class _Client:
             if not reply.get("has_more"):
                 return results
             cursor = reply["next_cursor"]
+
+
+def client_for(token: str) -> _Client:
+    return _Client(token)
 
 
 def page_id_from_link(link: str) -> str:
@@ -466,15 +475,29 @@ def status() -> dict:
     return dict(_status)
 
 
-def connect(token: str, page_link: str) -> str:
-    """Check the token and page, prepare the table and save the settings. Blocks on the
-    network; raises NotionError with a message for the person."""
+def connect(token: str, page_link: str, private_links: str = "") -> str:
+    """Check the token and page, prepare the table and save the settings. Without a page
+    Ultron can read Notion (core/notion_pages.py) but keeps no copy of its memory there.
+    Blocks on the network; raises NotionError with a message for the person."""
     token, page_id = (token or "").strip(), page_id_from_link(page_link)
     if not token:
-        raise NotionError("Enter the token of the Notion connection.")
-    if not page_id:
-        raise NotionError("Paste the link of the Notion page that will hold the memory.")
+        raise NotionError("Enter the Notion token.")
+    if page_link.strip() and not page_id:
+        raise NotionError("The memory page is not a Notion link. Paste one, or leave it empty.")
+    private = []
+    for link in filter(None, re.split(r"[,\s]+", private_links or "")):
+        if not page_id_from_link(link):
+            raise NotionError(f"This is not a link to a Notion page: {link[:60]}")
+        private.append(page_id_from_link(link))
+    # Before anything that can fail, so a private page is never readable meanwhile.
+    save_notion_hidden(", ".join(private))
     client = _Client(token)
+    if not page_id:
+        client.call("GET", "users/me")
+        with _running:
+            save_notion_config(token, "", "")
+            _status.update(ok=None, text="", url="")
+        return "Ultron can read Notion. Its memory is not copied there."
     with _running:
         database_id = _find_or_create_database(client, page_id)
         _open_database(client, database_id)
@@ -483,7 +506,7 @@ def connect(token: str, page_link: str) -> str:
 
 
 def disconnect() -> None:
-    """Forget the token. The rows stay in Notion and the facts stay here."""
+    """Forget the token, but not which pages are private. The rows stay in Notion and the facts stay here."""
     with _running:
         save_notion_config("", "", "")
         _status.update(ok=None, text="", url="")

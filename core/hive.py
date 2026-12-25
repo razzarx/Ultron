@@ -10,8 +10,9 @@ One request goes through three steps:
      listed by this file from what really ran, not by the model.
 
 A specialist can use the memory, matching passages from the user's Hive repository
-(core/hive_repo.py) and, if its role allows, a web search, and nothing else. None can run commands, touch files or press keys: they read pages
-written by strangers. What needs doing comes back as a proposal for the user.
+(core/hive_repo.py) and Notion (core/notion_pages.py) and, if its role allows, a web
+search, and nothing else. None can run commands, touch files or press keys: they read
+pages written by strangers. What needs doing comes back as a proposal for the user.
 
 The specialists are the agents in the user's own Hive folder (.claude/agents/*.md
 there), read fresh for every request, so a change to them counts at once. That
@@ -28,11 +29,12 @@ from pathlib import Path
 import re
 from typing import Callable
 
-from core import hive_repo
+from core import hive_repo, notion_pages
+from memory.notion_sync import NotionError
 
 MAX_TASKS = 4
 _MAX_FACTS = 3
-_MAX_NOTES = 4          # files from the user's Hive for one task
+_MAX_NOTES = 4          # files from the user's Hive, and pages from Notion, for one task
 _MAX_PARALLEL = 3
 _TIMEOUT_S = 60
 _MODEL = "gemini-3.8-flash"     # core/gemini.py tries its other models after it
@@ -84,7 +86,7 @@ class Task:
     agent: str
     work: str
     search: str = ""                                 # what to look up on the web first
-    notes: str = ""                                  # what to look up in the user's Hive first
+    notes: str = ""                                  # what to look up in the user's Hive and Notion first
     after: list[int] = field(default_factory=list)   # tasks whose results it needs
     result: str = ""
     error: str = ""
@@ -205,12 +207,30 @@ def _recall(query: str) -> str:
 
 
 def _notes(query: str) -> tuple[str, list[str]]:
-    """(matching lines, files) from the user's Hive repository. Only a few lines of
-    a few files: this text goes to the AI provider."""
-    hive_repo.refresh()
-    hits = [h for h in hive_repo.search(query, limit=_MAX_NOTES) if h.lines]
-    text = "\n\n".join(h.path + "\n" + "\n".join(line for _, line in h.lines) for h in hits)
-    return text or "nothing matches", [f"Hive: {h.path}" for h in hits]
+    """(matching lines, where from) from the user's Hive repository and Notion, whichever
+    is connected. Only a few lines of a few files: this text goes to the AI provider."""
+    texts, sources = [], []
+    if hive_repo.is_connected():
+        try:
+            hive_repo.refresh()
+            for hit in hive_repo.search(query, limit=_MAX_NOTES):
+                if hit.lines:
+                    texts.append(hit.path + "\n" + "\n".join(line for _, line in hit.lines))
+                    sources.append(f"Hive: {hit.path}")
+        except hive_repo.HiveError as e:
+            texts.append(f"Hive could not be read: {e}")
+    if notion_pages.is_connected():
+        try:
+            for page in notion_pages.search(query, limit=_MAX_NOTES):
+                try:
+                    lines = notion_pages.matching_lines(notion_pages.read(page), query)
+                except NotionError as e:
+                    lines = [f"could not be read: {e}"]
+                texts.append(f"{page.title} (Notion)\n" + "\n".join(lines))
+                sources.append(f"Notion: {page.title}")
+        except NotionError as e:
+            texts.append(f"Notion could not be read: {e}")
+    return "\n\n".join(texts) or "nothing matches", sources
 
 
 def _save_facts(task: Task, facts: list) -> int:
@@ -245,9 +265,12 @@ def _json_list(text: str) -> list:
 def _plan(request: str, team: dict[str, Specialist]) -> list[Task]:
     roles = "\n".join(f"- {name}{' (can search)' if s.searches else ''}: {s.summary}"
                       for name, s in team.items())
-    # Asked for as English words, because Hive is written in English and the request may not be.
+    # Hive is written in English and the request may not be. Notion can be in either.
+    languages = (", and the same words as the request has them"
+                 if notion_pages.is_connected() else "")
     notes = ("If a task depends on the user's own plans, projects, preferences or notes, put two to five English "
-             "keywords in `notes` to look them up, otherwise leave it empty. ") if hive_repo.is_connected() else ""
+             f"keywords in `notes` to look them up{languages}, otherwise leave it empty. "
+             ) if hive_repo.is_connected() or notion_pages.is_connected() else ""
     reply = _think(
         f"You coordinate a team of specialists:\n{roles}\n\n"
         f"Split the user's request into 1 to {MAX_TASKS} tasks, using the fewest specialists that cover it. "
@@ -293,10 +316,7 @@ def _work(task: Task, request: str, tasks: list[Task], team: dict[str, Specialis
             found, task.sources = _search(task.search)
             parts.append(f"Search results:\n<data>\n{found}\n</data>")
         if task.notes:
-            try:
-                found, files = _notes(task.notes)
-            except hive_repo.HiveError as e:
-                found, files = f"The notes could not be read: {e}", []
+            found, files = _notes(task.notes)
             task.sources = task.sources + files
             parts.append(f"From the user's own notes, parts may be unrelated:\n<data>\n{found}\n</data>")
         reply = _think(

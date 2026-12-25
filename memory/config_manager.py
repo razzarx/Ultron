@@ -193,15 +193,20 @@ def save_telegram_config(token: str, chat_id: str = "", enabled: bool = True) ->
 
 
 def get_notion_config() -> dict:
-    """Token, parent page and database of the Notion copy of the memory."""
+    """The token, the parent page and database of the memory's copy, and the ids of the
+    pages Ultron may not read, separated by commas."""
     cfg = load_api_keys()
     return {name: str(cfg.get(f"notion_{name}") or "").strip()
-            for name in ("token", "page_id", "database_id")}
+            for name in ("token", "page_id", "database_id", "hidden")}
 
 
 def save_notion_config(token: str, page_id: str, database_id: str) -> None:
     _patch_config(notion_token=token.strip(), notion_page_id=page_id,
                   notion_database_id=database_id)
+
+
+def save_notion_hidden(page_ids: str) -> None:
+    _patch_config(notion_hidden=page_ids)
 
 
 # ── Assistant voice & speech options ─────────────────────────────────────────

@@ -8,7 +8,7 @@ user's own working folder is never touched.
 
 Files that hold passwords or keys are refused, because whatever is read goes on
 to the AI provider. That is judged by name (_SECRET_NAME) and by content
-(_SECRET_TEXT). It catches the usual forms, not every possible one.
+(SECRET_TEXT). It catches the usual forms, not every possible one.
 
 The repository's address and the access token are settings (plugins/hive_repo.py).
 This project is public and Hive is not, so neither belongs in the code.
@@ -42,7 +42,7 @@ _SECRET_NAME = re.compile(
     r"token[^/]*\.json"
     r")$", re.IGNORECASE)
 
-_SECRET_TEXT = re.compile(
+SECRET_TEXT = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY"
     r"|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bglpat-[\w-]{20,}"
     r"|\bAIza[\w-]{30,}|\bAQ\.[\w-]{30,}|\bya29\.[\w-]{30,}"
@@ -276,7 +276,7 @@ def read(entry: Entry) -> str:
             raise HiveError(f"{entry.path} is not a text file.")
         else:
             text = data.decode("utf-8", "replace")
-        text = _texts[entry.blob] = _SECRET if _SECRET_TEXT.search(text) else text
+        text = _texts[entry.blob] = _SECRET if SECRET_TEXT.search(text) else text
     if text == _SECRET:
         raise HiveError(f"{entry.path} seems to contain a password or key, so I may not read it.")
     return text

@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from actions import drone_swarm, hive as tool
-from core import hive, hive_repo
+from core import hive, hive_repo, notion_pages
 from core.action_loader import _call_handler
 from memory import cerebro_graph as graph
 from memory import embeddings
@@ -33,6 +33,7 @@ class HiveTest(unittest.TestCase):
                 (embeddings, "available", lambda: False),
                 (hive, "_think", self.think),
                 (hive_repo, "_settings", dict),     # not connected, whatever this computer has
+                (notion_pages, "is_connected", lambda: False),
                 (hive, "_search", lambda q: ("Price is 900", ["https://shop.example"])),
                 (tool, "_REPORTS_DIR", Path(folder.name))):
             self.swap(target, name, value)
